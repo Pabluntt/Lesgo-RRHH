@@ -40,6 +40,8 @@ Direcciones locales:
 - Backend (NestJS): <http://localhost:3000>
 - Endpoint de estado: <http://localhost:3000/>
 
+Después de iniciar sesión, el selector abre Recursos Humanos en esta aplicación. Los otros siete módulos se redirigen a sus respectivas URLs, configurables en el frontend con `VITE_MODULE_COMPRAS_URL`, `VITE_MODULE_INVENTARIO_URL`, `VITE_MODULE_VENTAS_URL`, `VITE_MODULE_CRM_URL`, `VITE_MODULE_LOGISTICA_URL`, `VITE_MODULE_FINANZAS_URL` y `VITE_MODULE_POSTVENTA_URL`. En desarrollo tienen como valor inicial los puertos `5174` a `5180`; configura las URLs reales al levantar los demás frontends. Para Docker, define estas variables como argumentos de build del frontend.
+
 También puedes iniciar cada aplicación por separado:
 
 ```bash

@@ -15,6 +15,27 @@ import {
 
 type Section = 'Plantilla' | 'Licencias' | 'Vacaciones' | 'Mis vacaciones' | 'Mi Cuenta' | 'Contratos' | 'Desvinculaciones' | 'Crear usuarios'
 
+const modules = [
+  { id: 'compras', name: 'Compras', description: 'Gestiona órdenes y proveedores.', icon: '▤', color: 'coral' },
+  { id: 'inventario', name: 'Inventario', description: 'Controla productos y existencias.', icon: '▦', color: 'amber' },
+  { id: 'ventas', name: 'e-Commerce y Ventas', description: 'Administra ventas y canales digitales.', icon: '↗', color: 'blue' },
+  { id: 'crm', name: 'CRM', description: 'Mantén las relaciones con tus clientes.', icon: '◎', color: 'violet' },
+  { id: 'rrhh', name: 'Recursos Humanos', description: 'Personas, equipo y gestión laboral.', icon: '♙', color: 'green' },
+  { id: 'logistica', name: 'Logística y Transporte', description: 'Coordina entregas y operaciones.', icon: '⌁', color: 'cyan' },
+  { id: 'finanzas', name: 'Finanzas', description: 'Consulta y organiza las finanzas.', icon: '$', color: 'indigo' },
+  { id: 'postventa', name: 'Postventa', description: 'Acompaña a tus clientes después de la compra.', icon: '♡', color: 'pink' },
+]
+
+const moduleUrls: Record<string, string> = {
+  compras: import.meta.env.VITE_MODULE_COMPRAS_URL || 'http://localhost:5174',
+  inventario: import.meta.env.VITE_MODULE_INVENTARIO_URL || 'http://localhost:5175',
+  ventas: import.meta.env.VITE_MODULE_VENTAS_URL || 'http://localhost:5176',
+  crm: import.meta.env.VITE_MODULE_CRM_URL || 'http://localhost:5177',
+  logistica: import.meta.env.VITE_MODULE_LOGISTICA_URL || 'http://localhost:5178',
+  finanzas: import.meta.env.VITE_MODULE_FINANZAS_URL || 'http://localhost:5179',
+  postventa: import.meta.env.VITE_MODULE_POSTVENTA_URL || 'http://localhost:5180',
+}
+
 const navItems: { name: Section; icon: string; group: string }[] = [
   { name: 'Plantilla', icon: '◉', group: 'PERSONAS' },
   { name: 'Licencias', icon: '▤', group: 'PERSONAS' },
@@ -36,9 +57,10 @@ function initials(name: string) {
 
 function App() {
   const [token, setToken] = useState(() => localStorage.getItem('lesgo-token'))
+  const [selectedModule, setSelectedModule] = useState<string | null>(null)
   const [section, setSection] = useState<Section>('Plantilla')
   const [dashboard, setDashboard] = useState<DashboardData | null>(null)
-  const [loading, setLoading] = useState(Boolean(token))
+  const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -49,7 +71,7 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (!token) {
+    if (!token || selectedModule !== 'rrhh') {
       setLoading(false)
       return
     }
@@ -59,7 +81,7 @@ function App() {
         setToken(null)
       })
       .finally(() => setLoading(false))
-  }, [token, refresh])
+  }, [token, selectedModule, refresh])
 
   const runAction = async (action: () => Promise<unknown>, success: string) => {
     if (!token) return
@@ -79,14 +101,23 @@ function App() {
 
   const handleLogout = () => {
     localStorage.removeItem('lesgo-token')
+    localStorage.removeItem('lesgo-user')
     setToken(null)
+    setSelectedModule(null)
     setDashboard(null)
     setSection('Plantilla')
   }
 
   if (loading) return <div className="loading-screen"><span className="spinner" />Cargando espacio de trabajo…</div>
   if (!token || !dashboard) {
-    return <LoginScreen onLogin={(newToken) => { localStorage.setItem('lesgo-token', newToken); setLoading(true); setToken(newToken) }} />
+    if (!token) return <LoginScreen onLogin={(newToken, userName) => { localStorage.setItem('lesgo-token', newToken); if (userName) localStorage.setItem('lesgo-user', JSON.stringify({ name: userName })); setSelectedModule(null); setToken(newToken) }} />
+    if (selectedModule !== 'rrhh') return <ModulePicker onSelect={(id) => {
+      if (id === 'rrhh') { setLoading(true); setSelectedModule(id); return }
+      const destination = moduleUrls[id]
+      if (destination) window.location.assign(destination)
+    }} onLogout={handleLogout} />
+    if (loading) return <div className="loading-screen"><span className="spinner" />Cargando espacio de trabajo…</div>
+    return <div className="loading-screen"><span>No se pudo cargar Recursos Humanos. <button className="text-button" onClick={() => { setDashboard(null); setSelectedModule(null) }}>Volver a módulos</button></span></div>
   }
 
   const employee = dashboard.account.employee
@@ -136,6 +167,19 @@ function App() {
   )
 }
 
+function ModulePicker({ onSelect, onLogout }: { onSelect: (id: string) => void; onLogout: () => void }) {
+  const username = (() => {
+    try { return JSON.parse(localStorage.getItem('lesgo-user') || 'null')?.name as string | undefined } catch { return undefined }
+  })()
+  return <main className="module-picker">
+    <header className="module-topbar"><div className="login-brand"><span className="brand-mark">l</span><span>Lesgo</span></div><button className="module-logout" onClick={onLogout}>Cerrar sesión <span>↪</span></button></header>
+    <section className="module-content"><div className="module-intro"><p className="eyebrow">PLATAFORMA LESGO</p><h1>Hola{username ? `, ${username}` : ''}.<br /><span>¿A dónde vamos hoy?</span></h1><p>Selecciona un módulo para continuar con tu trabajo.</p></div>
+      <div className="module-grid">{modules.map((item, index) => <button key={item.id} className="module-card" onClick={() => onSelect(item.id)} style={{ animationDelay: `${index * 45}ms` }}><span className={`module-icon ${item.color}`}>{item.icon}</span><span className="module-card-copy"><b>{item.name}</b><small>{item.description}</small></span><span className="module-arrow">↗</span></button>)}</div>
+      <footer className="module-footer"><span>LESGO <i>·</i> PEOPLE FIRST</span><span>Un espacio para cada parte de tu negocio</span></footer>
+    </section>
+  </main>
+}
+
 function sectionDescription(section: Section) {
   const descriptions: Record<Section, string> = {
     Plantilla: 'Conoce a las personas que hacen crecer al equipo.',
@@ -150,7 +194,7 @@ function sectionDescription(section: Section) {
   return descriptions[section]
 }
 
-function LoginScreen({ onLogin }: { onLogin: (token: string) => void }) {
+function LoginScreen({ onLogin }: { onLogin: (token: string, userName?: string) => void }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -162,7 +206,7 @@ function LoginScreen({ onLogin }: { onLogin: (token: string) => void }) {
     setError('')
     try {
       const result = await login(username, password)
-      onLogin(result.accessToken)
+      onLogin(result.accessToken, result.user?.username)
     } catch (loginError) {
       setError(loginError instanceof Error ? loginError.message : 'No se pudo iniciar sesión')
     } finally {
