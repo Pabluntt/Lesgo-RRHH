@@ -1,9 +1,9 @@
 import { FormEvent, useRef, useState } from 'react'
-import { Employee, request } from './api'
+import { Employee, createContract, createEmployee, createUser, request } from './api'
 
 type Props = { token: string; onSaved: () => Promise<void> }
 
-function useSubmit(token: string, path: string, onSaved: () => Promise<void>) {
+function useSubmit(token: string, path: string, onSaved: () => Promise<void>, create?: (body: object) => Promise<unknown>) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
@@ -12,7 +12,9 @@ function useSubmit(token: string, path: string, onSaved: () => Promise<void>) {
     const form = event.currentTarget
     setBusy(true); setError(''); setSuccess('')
     try {
-      await request(path, token, { method: 'POST', body: JSON.stringify(body ?? Object.fromEntries(new FormData(form))) })
+      const values = body ?? Object.fromEntries(new FormData(form))
+      if (create) await create(values)
+      else await request(path, token, { method: 'POST', body: JSON.stringify(values) })
       await onSaved()
       form.reset()
       setSuccess('Guardado correctamente.')
@@ -23,19 +25,58 @@ function useSubmit(token: string, path: string, onSaved: () => Promise<void>) {
   return { busy, error, success, submit }
 }
 
-export function UserForm({ token, roles, onSaved }: Props & { roles: string[] }) {
-  const state = useSubmit(token, '/hr/users', onSaved)
+export function EmployeeForm({ token, onSaved }: Props) {
+  const state = useSubmit(token, '/hr/employees', onSaved, body => createEmployee(token, body))
   return <form className="people-form data-card" onSubmit={event => state.submit(event)}>
-    <h2>Crear usuario y empleado asociado</h2>
-    <p>Registra nombre, apellido y correo aquí. El empleado iniciará sesión con su correo y completará teléfono, dirección y fecha de nacimiento la primera vez.</p>
-    <label>Correo (usuario de acceso)<input name="email" type="email" required maxLength={150} autoComplete="off" /></label>
+    <h2>Registrar empleado</h2>
+    <p>Registra los datos de la persona. La cuenta de acceso se puede crear después, por separado.</p>
+    <div className="form-fields-grid">
+      <label>Nombre<input name="name" required maxLength={100} autoComplete="given-name" /></label>
+      <label>Apellido<input name="surname" required maxLength={100} autoComplete="family-name" /></label>
+      <label>RUT<input name="rut" placeholder="12345678-5" required maxLength={15} /></label>
+      <label>Correo de contacto<input name="email" type="email" required maxLength={150} autoComplete="email" /></label>
+      <label>Teléfono<input name="phone" type="tel" maxLength={30} autoComplete="tel" /></label>
+      <label>Fecha de nacimiento<input name="birthDate" type="date" max={new Date().toISOString().slice(0, 10)} /></label>
+      <label className="form-field-wide">Dirección<input name="address" maxLength={255} autoComplete="street-address" /></label>
+      <label>Fecha de ingreso<input name="hireDate" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label>
+    </div>
+    <FormStatus {...state} />
+    <button className="primary-button" disabled={state.busy}>Registrar empleado</button>
+  </form>
+}
+
+export function UserForm({ token, roles, employees, onSaved }: Props & { roles: string[]; employees: Employee[] }) {
+  const state = useSubmit(token, '/hr/users', onSaved, body => createUser(token, body))
+  const eligible = employees.filter(employee => !employee.hasUser)
+  return <form className="people-form data-card" onSubmit={event => state.submit(event)}>
+    <h2>Crear usuario de acceso</h2>
+    <p>Asocia una cuenta a un empleado ya registrado. El correo de acceso será el correo de contacto del empleado.</p>
+    {eligible.length ? <>
+    <label>Empleado<select name="employeeId" required defaultValue=""><option value="" disabled>Selecciona un empleado</option>{eligible.map(employee => <option value={employee.id} key={employee.id}>{employee.name} · {employee.email}</option>)}</select></label>
     <label>Contraseña inicial<input name="password" type="password" required minLength={8} maxLength={72} autoComplete="new-password" /></label>
-    <label>Nombre del empleado<input name="name" required maxLength={100} /></label>
-    <label>Apellido del empleado<input name="surname" required maxLength={100} autoComplete="family-name" /></label>
-    <label>RUT<input name="rut" placeholder="12345678-5" required maxLength={15} /></label>
     <label>Rol<select name="role" required defaultValue=""><option value="" disabled>Selecciona un rol</option>{roles.map(role => <option key={role}>{role}</option>)}</select></label>
     <FormStatus {...state} />
     <button className="primary-button" disabled={state.busy}>Crear usuario</button>
+    </> : <p className="alert">No hay empleados disponibles para crear un usuario. Registra primero a un empleado o revisa si ya tiene una cuenta.</p>}
+  </form>
+}
+
+export function ContractForm({ token, employees, onSaved }: Props & { employees: Employee[] }) {
+  const state = useSubmit(token, '/hr/contracts', onSaved, body => createContract(token, body))
+  return <form className="people-form data-card" onSubmit={event => state.submit(event)}>
+    <h2>Registrar contrato</h2>
+    <p>Asocia las condiciones laborales a un empleado registrado.</p>
+    <label>Empleado<select name="employeeId" required defaultValue=""><option value="" disabled>Selecciona un empleado</option>{employees.map(employee => <option value={employee.id} key={employee.id}>{employee.name} · {employee.rut}</option>)}</select></label>
+    <label>Tipo de contrato<select name="type" required defaultValue=""><option value="" disabled>Selecciona un tipo</option><option>Indefinido</option><option>Plazo fijo</option><option>Por obra o faena</option><option>Honorarios</option></select></label>
+    <div className="form-fields-grid">
+      <label>Fecha de inicio<input name="startDate" type="date" required /></label>
+      <label>Fecha de término <small>(opcional para contrato indefinido)</small><input name="endDate" type="date" /></label>
+      <label>Sueldo base<input name="salary" type="number" min="1" step="1" required /></label>
+      <label>Jornada<input name="schedule" maxLength={100} placeholder="Ej.: 44 horas semanales" /></label>
+      <label>Período de pago<select name="payPeriod" defaultValue=""><option value="">Selecciona</option><option>Mensual</option><option>Quincenal</option><option>Semanal</option></select></label>
+    </div>
+    <FormStatus {...state} />
+    <button className="primary-button" disabled={state.busy || employees.length === 0}>Registrar contrato</button>
   </form>
 }
 

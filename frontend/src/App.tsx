@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
-import { UserForm, ProfileForm, VacationForm } from './PeopleForms'
+import { UserForm, EmployeeForm, ContractForm, ProfileForm, VacationForm } from './PeopleForms'
 import {
   AbsenceRequest,
   AuditLog,
@@ -13,7 +13,7 @@ import {
   terminateContract,
 } from './api'
 
-type Section = 'Plantilla' | 'Licencias' | 'Vacaciones' | 'Mis vacaciones' | 'Mi Cuenta' | 'Contratos' | 'Desvinculaciones' | 'Crear usuarios'
+type Section = 'Plantilla' | 'Licencias' | 'Vacaciones' | 'Mis vacaciones' | 'Mi Cuenta' | 'Contratos' | 'Desvinculaciones' | 'Crear usuarios' | 'Crear empleado' | 'Crear contrato'
 
 const modules = [
   { id: 'compras', name: 'Compras', description: 'Gestiona órdenes y proveedores.', icon: '▤', color: 'coral' },
@@ -38,9 +38,11 @@ const moduleUrls: Record<string, string> = {
 
 const navItems: { name: Section; icon: string; group: string }[] = [
   { name: 'Plantilla', icon: '◉', group: 'PERSONAS' },
+  { name: 'Crear empleado', icon: '+', group: 'PERSONAS' },
   { name: 'Licencias', icon: '▤', group: 'PERSONAS' },
   { name: 'Vacaciones', icon: '◷', group: 'PERSONAS' },
   { name: 'Contratos', icon: '▣', group: 'GESTIÓN' },
+  { name: 'Crear contrato', icon: '+', group: 'GESTIÓN' },
   { name: 'Desvinculaciones', icon: '↗', group: 'GESTIÓN' },
   { name: 'Mis vacaciones', icon: '☼', group: 'MI ESPACIO' },
   { name: 'Mi Cuenta', icon: '○', group: 'CUENTA' },
@@ -124,7 +126,7 @@ function App() {
   const manager = ['Administrador', 'Jefe RRHH'].includes(dashboard.account.role)
   if (employee && !employee.profileComplete) return <ProfileForm token={token} employee={employee} onSaved={() => refresh(token)} onLogout={handleLogout} />
   const pendingCount = dashboard.requests.filter((request) => request.status === 'Pendiente').length
-  const visibleNav = navItems.filter(item => manager || !['Crear usuarios', 'Desvinculaciones'].includes(item.name))
+  const visibleNav = navItems.filter(item => manager || !['Crear usuarios', 'Crear empleado', 'Crear contrato', 'Desvinculaciones'].includes(item.name))
   const self = dashboard.employees.find((item) => item.id === dashboard.account.employeeId)
 
   return (
@@ -153,7 +155,9 @@ function App() {
           {error && <div className="alert alert-error">{error}<button onClick={() => setError('')}>×</button></div>}
           {notice && <div className="alert alert-success">{notice}<button onClick={() => setNotice('')}>×</button></div>}
           {section === 'Plantilla' && <PeopleView employees={dashboard.employees} requests={dashboard.requests} contracts={dashboard.contracts} />}
-          {section === 'Crear usuarios' && manager && <UserForm token={token} roles={dashboard.roles} onSaved={() => refresh(token)} />}
+          {section === 'Crear usuarios' && manager && <UserForm token={token} roles={dashboard.roles} employees={dashboard.employees} onSaved={() => refresh(token)} />}
+          {section === 'Crear empleado' && manager && <EmployeeForm token={token} onSaved={() => refresh(token)} />}
+          {section === 'Crear contrato' && manager && <ContractForm token={token} employees={dashboard.employees} onSaved={() => refresh(token)} />}
           {section === 'Licencias' && <RequestsView kind="Licencia médica" requests={dashboard.requests} employees={dashboard.employees} busy={busy || !manager} onDecision={(id, decision) => runAction(() => decideRequest(token, id, decision), `Solicitud ${decision.toLowerCase()}.`)} />}
           {section === 'Vacaciones' && <RequestsView kind="Vacaciones" requests={dashboard.requests} employees={dashboard.employees} busy={busy || !manager} onDecision={(id, decision) => runAction(() => decideRequest(token, id, decision), `Solicitud ${decision.toLowerCase()}.`)} />}
           {section === 'Mis vacaciones' && <MyVacationsView token={token} employee={self} requests={dashboard.requests} onSaved={() => refresh(token)} />}
@@ -189,7 +193,9 @@ function sectionDescription(section: Section) {
     'Mi Cuenta': 'Consulta la información de tu cuenta y perfil.',
     Contratos: 'Administra vigencias, renovaciones y alertas contractuales.',
     Desvinculaciones: 'Registro de procesos de salida y finiquitos.',
-    'Crear usuarios': 'Crea una cuenta ERP vinculada a un nuevo empleado y asigna su rol.',
+    'Crear usuarios': 'Asocia una cuenta y un rol a un empleado ya registrado.',
+    'Crear empleado': 'Registra los datos personales y laborales de una persona.',
+    'Crear contrato': 'Asocia las condiciones de contratación a un empleado.',
   }
   return descriptions[section]
 }
@@ -225,6 +231,7 @@ function PeopleView({ employees, requests, contracts }: { employees: Employee[];
   const present = employees.filter((employee) => employee.status === 'Presente').length
   const pending = requests.filter((request) => request.status === 'Pendiente').length
   const upcoming = contracts.filter((contract) => {
+    if (!contract.endDate) return false
     const remaining = (new Date(`${contract.endDate}T00:00:00`).getTime() - Date.now()) / 86400000
     return contract.status === 'Vigente' && remaining >= 0 && remaining <= 30
   }).length
@@ -257,8 +264,8 @@ function MyVacationsView({ token, employee, requests, onSaved }: { token: string
 
 function ContractsView({ contracts, employees, busy, onRenew, onTerminate }: { contracts: EmploymentContract[]; employees: Employee[]; busy: boolean; onRenew: (id: number) => void; onTerminate: (id: number) => void }) {
   const today = new Date()
-  const nearExpiry = contracts.filter((contract) => contract.status === 'Vigente' && (new Date(`${contract.endDate}T00:00:00`).getTime() - today.getTime()) / 86400000 <= 30 && new Date(`${contract.endDate}T00:00:00`) >= today)
-  return <><div className="contract-alert"><div className="alert-symbol">!</div><div><b>{nearExpiry.length ? `${nearExpiry.length} contrato${nearExpiry.length === 1 ? '' : 's'} próximo${nearExpiry.length === 1 ? '' : 's'} a vencer` : 'Alertas de contratos'}</b><p>{nearExpiry.length ? 'Revisa las fechas de término y gestiona las renovaciones a tiempo.' : 'No hay contratos por vencer en los próximos 30 días.'}</p></div></div><div className="data-card"><div className="data-card-heading"><div><h2>Contratos del equipo</h2><p>Vigencia y estado de los acuerdos laborales.</p></div><span className="soft-chip">{contracts.length} contratos</span></div><div className="table-scroll"><table><thead><tr><th>PERSONA</th><th>TIPO</th><th>VIGENCIA</th><th>SUELDO BASE</th><th>ESTADO</th><th>GESTIÓN</th></tr></thead><tbody>{contracts.map((contract) => { const person = employees.find((employee) => employee.id === contract.employeeId); const days = Math.ceil((new Date(`${contract.endDate}T00:00:00`).getTime() - today.getTime()) / 86400000); return <tr key={contract.id}><td><div className="table-person"><div className="avatar avatar-peach">{initials(person?.name ?? '?')}</div><div><b>{person?.name}</b><small>{person?.jobTitle}</small></div></div></td><td>{contract.type}</td><td>{formatDate(contract.startDate)}<small className="table-secondary">hasta {formatDate(contract.endDate)}</small></td><td>${contract.salary.toLocaleString('es-ES')}</td><td>{days <= 30 && days >= 0 && contract.status === 'Vigente' ? <span className="status-badge status-warning">Vence en {days} días</span> : <StatusBadge status={contract.status} />}</td><td>{contract.status === 'Vigente' ? <div className="row-actions"><button className="approve-button" disabled={busy} onClick={() => onRenew(contract.id)}>Renovar</button><button className="reject-button" disabled={busy} onClick={() => onTerminate(contract.id)}>Terminar</button></div> : <span className="muted">—</span>}</td></tr> })}</tbody></table></div></div></>
+  const nearExpiry = contracts.filter((contract) => contract.endDate && contract.status === 'Vigente' && (new Date(`${contract.endDate}T00:00:00`).getTime() - today.getTime()) / 86400000 <= 30 && new Date(`${contract.endDate}T00:00:00`) >= today)
+  return <><div className="contract-alert"><div className="alert-symbol">!</div><div><b>{nearExpiry.length ? `${nearExpiry.length} contrato${nearExpiry.length === 1 ? '' : 's'} próximo${nearExpiry.length === 1 ? '' : 's'} a vencer` : 'Alertas de contratos'}</b><p>{nearExpiry.length ? 'Revisa las fechas de término y gestiona las renovaciones a tiempo.' : 'No hay contratos por vencer en los próximos 30 días.'}</p></div></div><div className="data-card"><div className="data-card-heading"><div><h2>Contratos del equipo</h2><p>Vigencia y estado de los acuerdos laborales.</p></div><span className="soft-chip">{contracts.length} contratos</span></div><div className="table-scroll"><table><thead><tr><th>PERSONA</th><th>TIPO</th><th>VIGENCIA</th><th>SUELDO BASE</th><th>ESTADO</th><th>GESTIÓN</th></tr></thead><tbody>{contracts.map((contract) => { const person = employees.find((employee) => employee.id === contract.employeeId); const days = contract.endDate ? Math.ceil((new Date(`${contract.endDate}T00:00:00`).getTime() - today.getTime()) / 86400000) : Infinity; return <tr key={contract.id}><td><div className="table-person"><div className="avatar avatar-peach">{initials(person?.name ?? '?')}</div><div><b>{person?.name}</b><small>{person?.jobTitle}</small></div></div></td><td>{contract.type}</td><td>{formatDate(contract.startDate)}<small className="table-secondary">{contract.endDate ? `hasta ${formatDate(contract.endDate)}` : 'indefinido'}</small></td><td>${contract.salary.toLocaleString('es-ES')}</td><td>{days <= 30 && days >= 0 && contract.status === 'Vigente' ? <span className="status-badge status-warning">Vence en {days} días</span> : <StatusBadge status={contract.status} />}</td><td>{contract.status === 'Vigente' ? <div className="row-actions"><button className="approve-button" disabled={busy} onClick={() => onRenew(contract.id)}>Renovar</button><button className="reject-button" disabled={busy} onClick={() => onTerminate(contract.id)}>Terminar</button></div> : <span className="muted">—</span>}</td></tr> })}</tbody></table></div></div></>
 }
 
 function AccountView({ account, logs }: { account: DashboardData['account']; logs: AuditLog[] }) {

@@ -94,17 +94,20 @@ relaciones con el SQL, permisos, saldo inicial y calendario hábil de prueba.
 
 - **Plantilla:** empleados de ejemplo agrupados por rol, con cargo, departamento y estado.
 - **Licencias y vacaciones:** solicitudes de ejemplo con aprobación/rechazo. Las aprobaciones se reflejan como ausencia cuando su rango incluye la fecha actual.
-- **Contratos:** vigencias y alertas a 30 días. Se permite renovar o terminar anticipadamente. Un chequeo en memoria cada minuto finaliza contratos que superaron un mes completo desde su fecha de término sin renovación; el panel también ejecuta el chequeo al consultar los datos.
+- **Contratos:** alta asociada a un empleado, vigencias y alertas a 30 días. Se permite renovar o terminar anticipadamente.
 - **Mi Cuenta:** usuario ERP de ejemplo asociado a un empleado y actividad reciente.
 - **Auditoría (`log`):** acciones de revisión de solicitudes y gestión de contratos, con usuario ERP, empleado asociado, acción y fecha/hora.
 - **Desvinculaciones:** vista inicial; el MER todavía no define la entidad necesaria para persistir esos procesos.
 
-Los empleados, usuarios, contratos, solicitudes y logs viven en memoria. Se reinician cuando se reinicia el backend y no son almacenamiento persistente. La autenticación es un adaptador local de demostración: al integrar el ERP real habrá que sustituir el usuario sembrado por la validación de su identidad/token, manteniendo el vínculo `usuario` → `empleado` para los logs.
+Los empleados, usuarios y contratos creados por los formularios se guardan en PostgreSQL. Parte de las solicitudes y datos iniciales siguen siendo demostraciones en memoria. La autenticación es un adaptador local de demostración: al integrar el ERP real habrá que sustituir el usuario sembrado por la validación de su identidad/token, manteniendo el vínculo `usuario` → `empleado` para los logs.
 
 ### API inicial
 
 - `POST /auth/login`: recibe `{ "username": "admin", "password": "admin123" }` y devuelve `accessToken` y usuario.
 - `GET /hr/dashboard`: devuelve empleados, solicitudes, contratos, logs y cuenta. Requiere `Authorization: Bearer <token>`.
+- `POST /hr/employees`: registra a una persona sin crearle una cuenta de acceso.
+- `POST /hr/users`: asocia usuario y rol a un empleado existente (también conserva el formato de alta anterior).
+- `POST /hr/contracts`: registra un contrato para un empleado existente.
 - `POST /hr/requests/:id/decision`: aprueba o rechaza una solicitud.
 - `POST /hr/contracts/:id/renew`: renueva un contrato por un año.
 - `POST /hr/contracts/:id/terminate`: termina anticipadamente un contrato.

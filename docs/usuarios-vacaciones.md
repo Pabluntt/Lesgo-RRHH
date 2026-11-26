@@ -63,7 +63,7 @@ sus vacaciones después de completar el perfil. Esta política es provisional pa
 La API comprueba estos permisos aunque se invoque directamente. Alta, perfil y solicitud
 generan logs con actor autenticado, fecha/hora y empleado afectado en el detalle.
 
-Endpoints autenticados: `POST /hr/users`, `POST /hr/profile`, `POST /hr/vacations`.
+Endpoints autenticados: `POST /hr/employees` registra primero a la persona; `POST /hr/users` vincula una cuenta y un rol a un empleado ya registrado; `POST /hr/contracts` crea el contrato de un empleado. También están `POST /hr/profile` y `POST /hr/vacations`.
 `GET /hr/dashboard` devuelve catálogo de roles, perfil y saldo disponible.
 
 Las cuentas, perfiles y solicitudes de usuarios de BD sobreviven a reinicios; el resto de datos

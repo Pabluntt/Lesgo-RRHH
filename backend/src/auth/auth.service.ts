@@ -21,15 +21,24 @@ const demoUsers: DemoUser[] = [
 export class AuthService {
   constructor(private readonly jwtService: JwtService, private readonly hr: HrService, private readonly repository: HrRepository) {}
 
-  async createUser(body: { email: string; password: string; name: string; surname: string; rut: string; role: string }, actor: AuthenticatedUser) {
+  async createUser(body: { employeeId?: number; password: string; role: string; email?: string; name?: string; surname?: string; rut?: string }, actor: AuthenticatedUser) {
     await this.hr.requireManager(actor)
-    const data = { email: email(body.email), name: text(body.name, 'Nombre'), surname: text(body.surname, 'Apellido'), rut: rut(body.rut), role: text(body.role, 'Rol') }
+    if (!body.employeeId && body.email && body.name && body.surname && body.rut) {
+      const legacyData = { email: email(body.email), name: text(body.name, 'Nombre'), surname: text(body.surname, 'Apellido'), rut: rut(body.rut), role: text(body.role, 'Rol') }
+      if (typeof body.password !== 'string' || body.password.length < 8 || Buffer.byteLength(body.password) > 72) throw new BadRequestException('Contraseña: mínimo 8 caracteres y máximo 72 bytes')
+      const employeeId = await this.repository.createEmployeeAndUser({ ...legacyData, passwordHash: await bcrypt.hash(body.password, 10) }, actor.source === 'db' ? actor.employeeId : null)
+      this.hr.addLog(actor, 'Creó usuario', `Usuario ${legacyData.email}, empleado #${employeeId}, rol ${legacyData.role}`)
+      return { id: employeeId, employeeId, username: legacyData.email, role: legacyData.role }
+    }
+    const employeeId = Number(body.employeeId)
+    if (!Number.isInteger(employeeId) || employeeId < 1) throw new BadRequestException('Selecciona un empleado válido')
+    const role = text(body.role, 'Rol')
     if (typeof body.password !== 'string' || body.password.length < 8 || Buffer.byteLength(body.password) > 72) throw new BadRequestException('Contraseña: mínimo 8 caracteres y máximo 72 bytes')
     const passwordHash = await bcrypt.hash(body.password, 10)
     // El admin de prueba no existe en rrhh.empleado, así que la auditoría queda sin actor.
-    const employeeId = await this.repository.createUser({ ...data, passwordHash }, actor.source === 'db' ? actor.employeeId : null)
-    this.hr.addLog(actor, 'Creó usuario', `Usuario ${data.email}, empleado #${employeeId}, rol ${data.role}`)
-    return { id: employeeId, employeeId, username: data.email, role: data.role }
+    await this.repository.createUser({ employeeId, passwordHash, role }, actor.source === 'db' ? actor.employeeId : null)
+    this.hr.addLog(actor, 'Creó usuario', `Empleado #${employeeId}, rol ${role}`)
+    return { id: employeeId, employeeId, role }
   }
 
   async login(username: string, password: string) {

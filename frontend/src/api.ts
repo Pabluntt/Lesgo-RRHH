@@ -11,6 +11,7 @@ export interface Employee {
   rut?: string
   vacationDays?: number
   profileComplete?: boolean
+  hasUser?: boolean
   id: number
   name: string
   email: string
@@ -36,7 +37,7 @@ export interface EmploymentContract {
   id: number
   employeeId: number
   startDate: string
-  endDate: string
+  endDate?: string
   type: string
   salary: number
   status: 'Vigente' | 'Terminado' | 'Terminado anticipadamente'
@@ -91,6 +92,10 @@ export async function login(username: string, password: string) {
 }
 
 export const getDashboard = (token: string) => request<DashboardData>('/hr/dashboard', token)
+
+export const createEmployee = (token: string, body: object) => request<{ id: number }>('/hr/employees', token, { method: 'POST', body: JSON.stringify(body) })
+export const createUser = (token: string, body: object) => request('/hr/users', token, { method: 'POST', body: JSON.stringify(body) })
+export const createContract = (token: string, body: object) => request<EmploymentContract>('/hr/contracts', token, { method: 'POST', body: JSON.stringify(body) })
 
 export const decideRequest = (token: string, id: number, decision: 'Aprobada' | 'Rechazada') =>
   request<AbsenceRequest>(`/hr/requests/${id}/decision`, token, {

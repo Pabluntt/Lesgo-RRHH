@@ -13,6 +13,16 @@ export class HrController {
     return this.auth.createUser(body, request.user)
   }
 
+  @Post('employees')
+  createEmployee(@Body() body: Parameters<HrService['createEmployee']>[0], @Request() request: AuthenticatedRequest) {
+    return this.hrService.createEmployee(body, request.user)
+  }
+
+  @Post('contracts')
+  createContract(@Body() body: Parameters<HrService['createContract']>[0], @Request() request: AuthenticatedRequest) {
+    return this.hrService.createContract(body, request.user)
+  }
+
   @Post('profile')
   profile(@Body() body: Parameters<HrService['completeProfile']>[0], @Request() request: AuthenticatedRequest) {
     return this.hrService.completeProfile(body, request.user)

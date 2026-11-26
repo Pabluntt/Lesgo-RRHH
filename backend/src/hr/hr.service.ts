@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
-import { businessDays, date, managerRoles, text } from './validation'
+import { businessDays, date, email, managerRoles, rut, text } from './validation'
 import { AuthenticatedUser } from '../auth/auth.types'
 import { AbsenceRequest, AuditLog, Employee, EmploymentContract } from './hr.types'
 import { HrRepository } from './hr.repository'
@@ -62,7 +62,9 @@ export class HrService {
     const roles = await this.repository.roles()
     if (user.source === 'db') return this.getDatabaseDashboard(user, roles)
     this.finalizeExpiredContracts()
-    const employees = this.employees.map((employee) => {
+    const storedEmployees = managerRoles.includes(user.role) ? await this.repository.employees() : []
+    const baseEmployees = storedEmployees.length ? storedEmployees : this.employees
+    const employees = baseEmployees.map((employee) => {
       const approvedAbsence = this.requests.some((request) =>
         request.employeeId === employee.id
         && request.status === 'Aprobada'
@@ -72,11 +74,12 @@ export class HrService {
       return approvedAbsence ? { ...employee, status: 'Ausente' as const } : employee
     })
     const manager = managerRoles.includes(user.role)
+    const storedContracts = manager ? await this.repository.contracts() : []
     return {
       roles,
       employees: (manager ? employees : employees.filter(item => item.id === user.employeeId)).map(item => ({ ...item, vacationDays: this.availableDays(item.id) })),
       requests: manager ? this.requests : this.requests.filter(item => item.employeeId === user.employeeId),
-      contracts: manager ? this.contracts : this.contracts.filter(item => item.employeeId === user.employeeId),
+      contracts: manager ? (storedContracts.length ? storedContracts : this.contracts) : this.contracts.filter(item => item.employeeId === user.employeeId),
       logs: manager ? this.logs : this.logs.filter(item => item.userId === user.id),
       account: {
         ...user,
@@ -89,15 +92,49 @@ export class HrService {
   private async getDatabaseDashboard(user: AuthenticatedUser, roles: string[]) {
     const [self, ownRequests] = await Promise.all([this.repository.employee(user.employeeId), this.repository.requests(user.employeeId)])
     const manager = managerRoles.includes(user.role)
+    let storedEmployees: Employee[] = []
+    let storedContracts: EmploymentContract[] = []
+    if (manager) [storedEmployees, storedContracts] = await Promise.all([this.repository.employees(), this.repository.contracts()])
     const selfList = self ? [self] : []
     return {
       roles,
-      employees: manager ? [...this.employees.map(item => ({ ...item, vacationDays: this.availableDays(item.id) })), ...selfList] : selfList,
+      employees: manager ? (storedEmployees.length ? storedEmployees : this.employees.map(item => ({ ...item, vacationDays: this.availableDays(item.id) }))) : selfList,
       requests: manager ? [...this.requests, ...ownRequests] : ownRequests,
-      contracts: manager ? this.contracts : [],
+      contracts: manager ? (storedContracts.length ? storedContracts : this.contracts) : [],
       logs: manager ? this.logs : this.logs.filter(item => item.userId === user.id && item.username === user.username),
       account: { ...user, employee: self },
     }
+  }
+
+  async createEmployee(body: { email: string; name: string; surname: string; rut: string; phone?: string; address?: string; birthDate?: string; hireDate: string }, user: AuthenticatedUser) {
+    await this.requireManager(user)
+    const data = {
+      email: email(body.email), name: text(body.name, 'Nombre'), surname: text(body.surname, 'Apellido'),
+      rut: rut(body.rut), phone: body.phone ? text(body.phone, 'Teléfono', 30) : undefined,
+      address: body.address ? text(body.address, 'Dirección', 255) : undefined,
+      birthDate: body.birthDate ? date(body.birthDate) : undefined, hireDate: date(body.hireDate),
+    }
+    const id = await this.repository.createEmployee(data, user.source === 'db' ? user.employeeId : null)
+    this.addLog(user, 'Creó empleado', `Empleado #${id}: ${data.name} ${data.surname}`)
+    return { id, ...data, profileComplete: Boolean(data.phone && data.address && data.birthDate) }
+  }
+
+  async createContract(body: { employeeId: number; startDate: string; endDate?: string; type: string; salary: number; schedule?: string; payPeriod?: string }, user: AuthenticatedUser) {
+    await this.requireManager(user)
+    const employeeId = Number(body.employeeId)
+    const salary = Number(body.salary)
+    if (!Number.isInteger(employeeId) || employeeId < 1) throw new BadRequestException('Selecciona un empleado válido')
+    if (!Number.isFinite(salary) || salary <= 0) throw new BadRequestException('El sueldo debe ser mayor que cero')
+    const data = {
+      employeeId, startDate: date(body.startDate), endDate: body.endDate ? date(body.endDate) : undefined,
+      type: text(body.type, 'Tipo de contrato', 50), salary,
+      schedule: body.schedule ? text(body.schedule, 'Jornada', 100) : undefined,
+      payPeriod: body.payPeriod ? text(body.payPeriod, 'Período de pago', 20) : undefined,
+    }
+    if (data.endDate && data.endDate < data.startDate) throw new BadRequestException('El término no puede ser anterior al inicio')
+    const id = await this.repository.createContract(data, user.source === 'db' ? user.employeeId : null)
+    this.addLog(user, 'Creó contrato', `Contrato #${id}, empleado #${employeeId}`)
+    return { id, ...data, status: 'Vigente' as const }
   }
 
   async decideRequest(id: number, decision: 'Aprobada' | 'Rechazada', user: AuthenticatedUser, reason?: string) {
@@ -115,6 +152,12 @@ export class HrService {
 
   async renewContract(id: number, user: AuthenticatedUser) {
     await this.requireManager(user)
+    if (await this.repository.hasContract(id)) {
+      const stored = await this.repository.renewContract(id)
+      if (!stored) throw new BadRequestException('Solo se pueden renovar contratos vigentes')
+      this.addLog(user, 'Renovó contrato', `Contrato #${id} renovado`)
+      return stored
+    }
     const contract = this.findContract(id)
     if (contract.status !== 'Vigente') throw new BadRequestException('Solo se pueden renovar contratos vigentes')
     const previousEnd = new Date(`${contract.endDate}T00:00:00`)
@@ -129,6 +172,12 @@ export class HrService {
 
   async terminateContract(id: number, user: AuthenticatedUser) {
     await this.requireManager(user)
+    if (await this.repository.hasContract(id)) {
+      const stored = await this.repository.terminateContract(id)
+      if (!stored) throw new BadRequestException('El contrato no se puede finalizar antes de su fecha de inicio')
+      this.addLog(user, 'Terminó contrato anticipadamente', `Contrato #${id}`)
+      return stored
+    }
     const contract = this.findContract(id)
     if (contract.status !== 'Vigente') throw new BadRequestException('El contrato ya está finalizado')
     contract.status = 'Terminado anticipadamente'

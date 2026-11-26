@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common'
 import { PoolClient } from 'pg'
 import { DatabaseService } from '../db/database.service'
-import { AbsenceRequest, Employee } from './hr.types'
+import { AbsenceRequest, Employee, EmploymentContract } from './hr.types'
 import { initialVacationDays } from './validation'
 
 const VACATION_TYPE = 'Vacaciones'
@@ -12,7 +12,7 @@ const statusLabels: Record<string, AbsenceRequest['status']> = {
   pendiente: 'Pendiente', aprobada: 'Aprobada', rechazada: 'Rechazada', cancelada: 'Cancelada', en_curso: 'En curso', finalizada: 'Finalizada',
 }
 
-interface EmployeeRow { id_empleado: number; rut: string; nombre: string; apellido: string; email: string | null; telefono: string | null; direccion: string | null; fecha_nacimiento: string | null; rol: string | null; usados: number }
+interface EmployeeRow { id_empleado: number; rut: string; nombre: string; apellido: string; email: string | null; telefono: string | null; direccion: string | null; fecha_nacimiento: string | null; rol: string | null; usados: number; has_user?: boolean }
 interface RequestRow { id_solicitud: number; id_empleado: number; tipo: string; fecha_inicio: string; fecha_fin: string; dias_solicitados: number; motivo: string | null; estado: string }
 
 // Acceso a las tablas rrhh.* para usuarios, perfiles y solicitudes de vacaciones.
@@ -73,6 +73,53 @@ export class HrRepository {
     }
   }
 
+  async employees(): Promise<Employee[]> {
+    const rows = await this.db.query<EmployeeRow>(
+      `SELECT e.id_empleado, e.rut, e.nombre, e.apellido, e.email, e.telefono, e.direccion, e.fecha_nacimiento, ${roleSubquery} AS rol,
+         EXISTS (SELECT 1 FROM rrhh.usuario u WHERE u.id_empleado = e.id_empleado) AS has_user,
+         (SELECT COALESCE(SUM(s.dias_solicitados), 0)::int FROM rrhh.solicitud_ausencia s JOIN rrhh.tipo_ausencia t USING (id_tipo_ausencia)
+          WHERE s.id_empleado = e.id_empleado AND t.nombre = $1 AND s.estado <> ALL($2)) AS usados
+       FROM rrhh.empleado e ORDER BY e.apellido, e.nombre`, [VACATION_TYPE, RELEASED_STATES])
+    return Promise.all(rows.map(async row => {
+      const approvedToday = (await this.requests(row.id_empleado)).some(item => item.status === 'Aprobada' && item.startDate <= today() && item.endDate >= today())
+      return {
+        id: row.id_empleado, rut: row.rut, name: `${row.nombre} ${row.apellido}`, surname: row.apellido,
+        email: row.email ?? '', phone: row.telefono ?? undefined, address: row.direccion ?? undefined,
+        birthDate: row.fecha_nacimiento ?? undefined, department: 'Por asignar', jobTitle: 'Por asignar',
+        role: row.rol ?? 'Sin rol', status: approvedToday ? 'Ausente' as const : 'Presente' as const,
+        vacationDays: initialVacationDays - row.usados, profileComplete: Boolean(row.email && row.telefono && row.direccion && row.fecha_nacimiento),
+        hasUser: row.has_user,
+      }
+    }))
+  }
+
+  async contracts(): Promise<EmploymentContract[]> {
+    const rows = await this.db.query<{ id_contrato: number; id_empleado: number; fecha_inicio: string; fecha_fin: string | null; tipo_contrato: string; sueldo_base: string | number; estado: string }>(
+      'SELECT id_contrato, id_empleado, fecha_inicio, fecha_fin, tipo_contrato, sueldo_base, estado FROM rrhh.contrato ORDER BY fecha_inicio DESC')
+    return rows.map(row => ({ id: row.id_contrato, employeeId: row.id_empleado, startDate: row.fecha_inicio, endDate: row.fecha_fin ?? undefined, type: row.tipo_contrato, salary: Number(row.sueldo_base), status: row.estado === 'activo' ? 'Vigente' : 'Terminado' }))
+  }
+
+  async hasContract(id: number) {
+    return (await this.db.query('SELECT 1 FROM rrhh.contrato WHERE id_contrato = $1', [id])).length > 0
+  }
+
+  async renewContract(id: number): Promise<EmploymentContract | undefined> {
+    const [row] = await this.db.query<{ id_contrato: number; id_empleado: number; fecha_inicio: string; fecha_fin: string | null; tipo_contrato: string; sueldo_base: string | number; estado: string }>(
+      `UPDATE rrhh.contrato SET fecha_inicio = GREATEST(COALESCE(fecha_fin, CURRENT_DATE), CURRENT_DATE),
+       fecha_fin = GREATEST(COALESCE(fecha_fin, CURRENT_DATE), CURRENT_DATE) + INTERVAL '1 year'
+       WHERE id_contrato = $1 AND estado = 'activo' AND fecha_inicio <= CURRENT_DATE
+       RETURNING id_contrato, id_empleado, fecha_inicio, fecha_fin, tipo_contrato, sueldo_base, estado`, [id])
+    return row ? toContract(row) : undefined
+  }
+
+  async terminateContract(id: number): Promise<EmploymentContract | undefined> {
+    const [row] = await this.db.query<{ id_contrato: number; id_empleado: number; fecha_inicio: string; fecha_fin: string | null; tipo_contrato: string; sueldo_base: string | number; estado: string }>(
+      `UPDATE rrhh.contrato SET estado = 'finalizado', fecha_fin = CURRENT_DATE
+       WHERE id_contrato = $1 AND estado = 'activo' AND fecha_inicio <= CURRENT_DATE
+       RETURNING id_contrato, id_empleado, fecha_inicio, fecha_fin, tipo_contrato, sueldo_base, estado`, [id])
+    return row ? toContract(row) : undefined
+  }
+
   async requests(employeeId: number): Promise<AbsenceRequest[]> {
     const rows = await this.db.query<RequestRow>(
       `SELECT s.id_solicitud, s.id_empleado, t.nombre AS tipo, s.fecha_inicio, s.fecha_fin, s.dias_solicitados, s.motivo, s.estado
@@ -81,7 +128,33 @@ export class HrRepository {
     return rows.map(toRequest)
   }
 
-  async createUser(data: { email: string; passwordHash: string; name: string; surname: string; rut: string; role: string }, actorId: number | null) {
+  async createEmployee(data: { email: string; name: string; surname: string; rut: string; phone?: string; address?: string; birthDate?: string; hireDate: string }, actorId: number | null) {
+    return this.db.transaction(async client => {
+      if ((await client.query('SELECT 1 FROM rrhh.empleado WHERE rut = $1', [data.rut])).rowCount) throw new BadRequestException('Ya existe un empleado con ese RUT')
+      if ((await client.query('SELECT 1 FROM rrhh.empleado WHERE lower(email) = $1', [data.email])).rowCount) throw new BadRequestException('Ya existe un empleado con ese correo')
+      const [row] = (await client.query<{ id_empleado: number }>(
+        `INSERT INTO rrhh.empleado (rut, nombre, apellido, email, telefono, direccion, fecha_nacimiento, fecha_ingreso)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id_empleado`,
+        [data.rut, data.name, data.surname, data.email, data.phone ?? null, data.address ?? null, data.birthDate ?? null, data.hireDate])).rows
+      await audit(client, actorId, 'CREATE', 'empleado', row.id_empleado, { id_empleado: row.id_empleado, ...data })
+      return row.id_empleado
+    })
+  }
+
+  async createUser(data: { employeeId: number; passwordHash: string; role: string }, actorId: number | null) {
+    return this.db.transaction(async client => {
+      const [role] = (await client.query<{ id_rol: number }>('SELECT id_rol FROM rrhh.rol WHERE nombre = $1', [data.role])).rows
+      if (!role) throw new BadRequestException('Rol inválido')
+      if (!(await client.query('SELECT 1 FROM rrhh.empleado WHERE id_empleado = $1', [data.employeeId])).rowCount) throw new NotFoundException('Empleado no encontrado')
+      if ((await client.query('SELECT 1 FROM rrhh.usuario WHERE id_empleado = $1', [data.employeeId])).rowCount) throw new BadRequestException('Este empleado ya tiene un usuario')
+      await client.query('INSERT INTO rrhh.empleado_rol (id_empleado, id_rol) VALUES ($1, $2) ON CONFLICT DO NOTHING', [data.employeeId, role.id_rol])
+      await client.query('INSERT INTO rrhh.usuario (id_empleado, password_hash) VALUES ($1, $2)', [data.employeeId, data.passwordHash])
+      await audit(client, actorId, 'CREATE', 'usuario', data.employeeId, { id_empleado: data.employeeId, rol: data.role })
+      return data.employeeId
+    })
+  }
+
+  async createEmployeeAndUser(data: { email: string; passwordHash: string; name: string; surname: string; rut: string; role: string }, actorId: number | null) {
     return this.db.transaction(async client => {
       const [role] = (await client.query<{ id_rol: number }>('SELECT id_rol FROM rrhh.rol WHERE nombre = $1', [data.role])).rows
       if (!role) throw new BadRequestException('Rol inválido')
@@ -94,6 +167,18 @@ export class HrRepository {
       await client.query('INSERT INTO rrhh.usuario (id_empleado, password_hash) VALUES ($1, $2)', [employee.id_empleado, data.passwordHash])
       await audit(client, actorId, 'CREATE', 'usuario', employee.id_empleado, { id_empleado: employee.id_empleado, rut: data.rut, nombre: data.name, apellido: data.surname, email: data.email, rol: data.role })
       return employee.id_empleado
+    })
+  }
+
+  async createContract(data: { employeeId: number; startDate: string; endDate?: string; type: string; salary: number; schedule?: string; payPeriod?: string }, actorId: number | null) {
+    return this.db.transaction(async client => {
+      if (!(await client.query('SELECT 1 FROM rrhh.empleado WHERE id_empleado = $1', [data.employeeId])).rowCount) throw new NotFoundException('Empleado no encontrado')
+      const [row] = (await client.query<{ id_contrato: number }>(
+        `INSERT INTO rrhh.contrato (id_empleado, fecha_inicio, fecha_fin, tipo_contrato, sueldo_base, jornada, periodo_pago)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id_contrato`,
+        [data.employeeId, data.startDate, data.endDate ?? null, data.type, data.salary, data.schedule ?? null, data.payPeriod ?? null])).rows
+      await audit(client, actorId, 'CREATE', 'contrato', row.id_contrato, { id_contrato: row.id_contrato, ...data })
+      return row.id_contrato
     })
   }
 
@@ -147,6 +232,10 @@ function toRequest(row: RequestRow): AbsenceRequest {
     reason: row.motivo ?? '',
     status: statusLabels[row.estado] ?? 'Pendiente',
   }
+}
+
+function toContract(row: { id_contrato: number; id_empleado: number; fecha_inicio: string; fecha_fin: string | null; tipo_contrato: string; sueldo_base: string | number; estado: string }): EmploymentContract {
+  return { id: row.id_contrato, employeeId: row.id_empleado, startDate: row.fecha_inicio, endDate: row.fecha_fin ?? undefined, type: row.tipo_contrato, salary: Number(row.sueldo_base), status: row.estado === 'activo' ? 'Vigente' : 'Terminado' }
 }
 
 function audit(client: PoolClient, actorId: number | null, action: string, entity: string, recordId: number, value: object) {

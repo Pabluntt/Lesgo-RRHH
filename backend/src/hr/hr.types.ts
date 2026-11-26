@@ -2,6 +2,7 @@ export interface Employee {
   rut?: string
   vacationDays?: number
   profileComplete?: boolean
+  hasUser?: boolean
   surname?: string
   birthDate?: string
   phone?: string
@@ -31,7 +32,7 @@ export interface EmploymentContract {
   id: number
   employeeId: number
   startDate: string
-  endDate: string
+  endDate?: string
   type: string
   salary: number
   status: 'Vigente' | 'Terminado' | 'Terminado anticipadamente'
