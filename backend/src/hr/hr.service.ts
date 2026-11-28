@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { businessDays, date, email, managerRoles, rut, text } from './validation'
 import { AuthenticatedUser } from '../auth/auth.types'
-import { AbsenceRequest, AuditLog, Employee, EmploymentContract } from './hr.types'
+import { AbsenceRequest, Applicant, ApplicantInterview, AuditLog, Employee, EmploymentContract } from './hr.types'
 import { HrRepository } from './hr.repository'
 
 const today = new Date()
@@ -86,6 +86,36 @@ export class HrService {
         employee: employees.find((employee) => employee.id === user.employeeId),
       },
     }
+  }
+
+  async getApplicants(user: AuthenticatedUser): Promise<Applicant[]> {
+    await this.requireManager(user)
+    return this.repository.applicants()
+  }
+
+  async getInterviewers(user: AuthenticatedUser) {
+    await this.requireManager(user)
+    return this.repository.interviewers()
+  }
+
+  async createApplicantInterview(id: number, body: { scheduledAt: string; type: ApplicantInterview['type']; interviewerId: number; modality: ApplicantInterview['modality']; notes?: string }, user: AuthenticatedUser) {
+    await this.requireManager(user)
+    if (typeof body.scheduledAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(body.scheduledAt) || !Number.isFinite(Date.parse(body.scheduledAt))) {
+      throw new BadRequestException('Indica una fecha y hora válidas para la entrevista')
+    }
+    if (Date.parse(body.scheduledAt) <= Date.now()) throw new BadRequestException('La entrevista debe quedar agendada para una fecha futura')
+    if (!['Inicial', 'Técnica', 'Final'].includes(body.type)) throw new BadRequestException('Tipo de entrevista inválido')
+    if (!['Remota', 'Presencial'].includes(body.modality)) throw new BadRequestException('Modalidad de entrevista inválida')
+    const interviewerId = Number(body.interviewerId)
+    if (!Number.isInteger(interviewerId) || interviewerId < 1) throw new BadRequestException('Selecciona un empleado como entrevistador')
+    const data = {
+      scheduledAt: body.scheduledAt, type: body.type,
+      interviewerId, modality: body.modality,
+      notes: body.notes ? text(body.notes, 'Observaciones', 1000) : undefined,
+    }
+    const interview = await this.repository.createApplicantInterview(id, data)
+    this.addLog(user, 'Agendó entrevista', `Postulante #${id}, fecha ${data.scheduledAt}`)
+    return interview
   }
 
   // Usuario de BD: su empleado y solicitudes vienen de rrhh.*; la vista de equipo sigue mockeada.

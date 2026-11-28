@@ -38,6 +38,31 @@ export interface EmploymentContract {
   status: 'Vigente' | 'Terminado' | 'Terminado anticipadamente'
 }
 
+export interface ApplicantInterview {
+  id: number
+  applicantId: number
+  interviewerId?: number
+  scheduledAt: string
+  type: 'Inicial' | 'Técnica' | 'Final'
+  interviewer: string
+  modality: 'Remota' | 'Presencial'
+  notes?: string
+  status: 'Programada' | 'Realizada' | 'Cancelada'
+}
+
+export interface Applicant {
+  id: number
+  name: string
+  surname: string
+  email: string
+  phone?: string
+  position: string
+  appliedAt: string
+  status: 'Recibido' | 'En revisión' | 'Entrevista' | 'Seleccionado' | 'Rechazado'
+  notes?: string
+  interviews: ApplicantInterview[]
+}
+
 export interface AuditLog {
   id: number
   userId: number

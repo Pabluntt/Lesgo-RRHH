@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import { UserForm, EmployeeForm, ContractForm, ProfileForm, VacationForm } from './PeopleForms'
+import ApplicantsView from './ApplicantsView'
 import {
   AbsenceRequest,
   AuditLog,
@@ -13,7 +14,7 @@ import {
   terminateContract,
 } from './api'
 
-type Section = 'Plantilla' | 'Licencias' | 'Vacaciones' | 'Mis vacaciones' | 'Mi Cuenta' | 'Contratos' | 'Desvinculaciones' | 'Crear usuarios' | 'Crear empleado' | 'Crear contrato'
+type Section = 'Plantilla' | 'Postulantes' | 'Licencias' | 'Vacaciones' | 'Mis vacaciones' | 'Mi Cuenta' | 'Contratos' | 'Desvinculaciones' | 'Crear usuarios' | 'Crear empleado' | 'Crear contrato'
 
 const modules = [
   { id: 'compras', name: 'Compras', description: 'Gestiona órdenes y proveedores.', icon: '▤', color: 'coral' },
@@ -39,6 +40,7 @@ const moduleUrls: Record<string, string> = {
 const navItems: { name: Section; icon: string; group: string }[] = [
   { name: 'Plantilla', icon: '◉', group: 'PERSONAS' },
   { name: 'Crear empleado', icon: '+', group: 'PERSONAS' },
+  { name: 'Postulantes', icon: '◎', group: 'PERSONAS' },
   { name: 'Licencias', icon: '▤', group: 'PERSONAS' },
   { name: 'Vacaciones', icon: '◷', group: 'PERSONAS' },
   { name: 'Contratos', icon: '▣', group: 'GESTIÓN' },
@@ -126,7 +128,7 @@ function App() {
   const manager = ['Administrador', 'Jefe RRHH'].includes(dashboard.account.role)
   if (employee && !employee.profileComplete) return <ProfileForm token={token} employee={employee} onSaved={() => refresh(token)} onLogout={handleLogout} />
   const pendingCount = dashboard.requests.filter((request) => request.status === 'Pendiente').length
-  const visibleNav = navItems.filter(item => manager || !['Crear usuarios', 'Crear empleado', 'Crear contrato', 'Desvinculaciones'].includes(item.name))
+  const visibleNav = navItems.filter(item => manager || !['Crear usuarios', 'Crear empleado', 'Crear contrato', 'Desvinculaciones', 'Postulantes'].includes(item.name))
   const self = dashboard.employees.find((item) => item.id === dashboard.account.employeeId)
 
   return (
@@ -158,6 +160,7 @@ function App() {
           {section === 'Crear usuarios' && manager && <UserForm token={token} roles={dashboard.roles} employees={dashboard.employees} onSaved={() => refresh(token)} />}
           {section === 'Crear empleado' && manager && <EmployeeForm token={token} onSaved={() => refresh(token)} />}
           {section === 'Crear contrato' && manager && <ContractForm token={token} employees={dashboard.employees} onSaved={() => refresh(token)} />}
+          {section === 'Postulantes' && manager && <ApplicantsView token={token} />}
           {section === 'Licencias' && <RequestsView kind="Licencia médica" requests={dashboard.requests} employees={dashboard.employees} busy={busy || !manager} onDecision={(id, decision) => runAction(() => decideRequest(token, id, decision), `Solicitud ${decision.toLowerCase()}.`)} />}
           {section === 'Vacaciones' && <RequestsView kind="Vacaciones" requests={dashboard.requests} employees={dashboard.employees} busy={busy || !manager} onDecision={(id, decision) => runAction(() => decideRequest(token, id, decision), `Solicitud ${decision.toLowerCase()}.`)} />}
           {section === 'Mis vacaciones' && <MyVacationsView token={token} employee={self} requests={dashboard.requests} onSaved={() => refresh(token)} />}
@@ -187,6 +190,7 @@ function ModulePicker({ onSelect, onLogout }: { onSelect: (id: string) => void; 
 function sectionDescription(section: Section) {
   const descriptions: Record<Section, string> = {
     Plantilla: 'Conoce a las personas que hacen crecer al equipo.',
+    Postulantes: 'Filtra candidatos y agenda entrevistas para el equipo.',
     Licencias: 'Gestiona las licencias médicas y permisos del equipo.',
     Vacaciones: 'Revisa y administra las solicitudes de vacaciones.',
     'Mis vacaciones': 'Consulta tu saldo y solicita tus días de vacaciones.',

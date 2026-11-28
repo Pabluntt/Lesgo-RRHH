@@ -38,6 +38,25 @@ export class HrController {
     return this.hrService.getDashboard(request.user)
   }
 
+  @Get('applicants')
+  getApplicants(@Request() request: AuthenticatedRequest) {
+    return this.hrService.getApplicants(request.user)
+  }
+
+  @Get('interviewers')
+  getInterviewers(@Request() request: AuthenticatedRequest) {
+    return this.hrService.getInterviewers(request.user)
+  }
+
+  @Post('applicants/:id/interviews')
+  createApplicantInterview(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: Parameters<HrService['createApplicantInterview']>[1],
+    @Request() request: AuthenticatedRequest,
+  ) {
+    return this.hrService.createApplicantInterview(id, body, request.user)
+  }
+
   @Post('requests/:id/decision')
   decideRequest(
     @Param('id', ParseIntPipe) id: number,

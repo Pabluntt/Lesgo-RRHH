@@ -95,6 +95,7 @@ relaciones con el SQL, permisos, saldo inicial y calendario hábil de prueba.
 - **Plantilla:** empleados de ejemplo agrupados por rol, con cargo, departamento y estado.
 - **Licencias y vacaciones:** solicitudes de ejemplo con aprobación/rechazo. Las aprobaciones se reflejan como ausencia cuando su rango incluye la fecha actual.
 - **Contratos:** alta asociada a un empleado, vigencias y alertas a 30 días. Se permite renovar o terminar anticipadamente.
+- **Postulantes:** lista con filtros por nombre/correo, cargo y estado; permite programar entrevistas con fecha, hora, etapa, empleado entrevistador y modalidad.
 - **Mi Cuenta:** usuario ERP de ejemplo asociado a un empleado y actividad reciente.
 - **Auditoría (`log`):** acciones de revisión de solicitudes y gestión de contratos, con usuario ERP, empleado asociado, acción y fecha/hora.
 - **Desvinculaciones:** vista inicial; el MER todavía no define la entidad necesaria para persistir esos procesos.
@@ -108,9 +109,14 @@ Los empleados, usuarios y contratos creados por los formularios se guardan en Po
 - `POST /hr/employees`: registra a una persona sin crearle una cuenta de acceso.
 - `POST /hr/users`: asocia usuario y rol a un empleado existente (también conserva el formato de alta anterior).
 - `POST /hr/contracts`: registra un contrato para un empleado existente.
+- `GET /hr/applicants`: consulta postulantes y sus entrevistas. Requiere rol Administrador o Jefe RRHH.
+- `GET /hr/interviewers`: lista empleados activos que pueden entrevistar.
+- `POST /hr/applicants/:id/interviews`: agenda una entrevista para un postulante.
 - `POST /hr/requests/:id/decision`: aprueba o rechaza una solicitud.
 - `POST /hr/contracts/:id/renew`: renueva un contrato por un año.
 - `POST /hr/contracts/:id/terminate`: termina anticipadamente un contrato.
+
+El esquema de postulantes y entrevistas está en `sql/05_postulantes_entrevistas.sql`; ejecútalo en la base de datos RRHH antes de abrir esa sección. El entrevistador se relaciona con `rrhh.empleado` mediante clave foránea. Las postulaciones deben ingresarse desde el proceso que las origine; todavía no existe un formulario público de postulación.
 
 ## Estructura
 

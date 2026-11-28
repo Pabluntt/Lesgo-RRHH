@@ -43,6 +43,36 @@ export interface EmploymentContract {
   status: 'Vigente' | 'Terminado' | 'Terminado anticipadamente'
 }
 
+export interface ApplicantInterview {
+  id: number
+  applicantId: number
+  interviewerId: number
+  scheduledAt: string
+  type: 'Inicial' | 'Técnica' | 'Final'
+  interviewer: string
+  modality: 'Remota' | 'Presencial'
+  notes?: string
+  status: 'Programada' | 'Realizada' | 'Cancelada'
+}
+
+export interface Applicant {
+  id: number
+  name: string
+  surname: string
+  email: string
+  phone?: string
+  position: string
+  appliedAt: string
+  status: 'Recibido' | 'En revisión' | 'Entrevista' | 'Seleccionado' | 'Rechazado'
+  notes?: string
+  interviews: ApplicantInterview[]
+}
+
+export interface Interviewer {
+  id: number
+  name: string
+}
+
 export interface AuditLog {
   id: number
   userId: number
@@ -96,6 +126,9 @@ export const getDashboard = (token: string) => request<DashboardData>('/hr/dashb
 export const createEmployee = (token: string, body: object) => request<{ id: number }>('/hr/employees', token, { method: 'POST', body: JSON.stringify(body) })
 export const createUser = (token: string, body: object) => request('/hr/users', token, { method: 'POST', body: JSON.stringify(body) })
 export const createContract = (token: string, body: object) => request<EmploymentContract>('/hr/contracts', token, { method: 'POST', body: JSON.stringify(body) })
+export const getApplicants = (token: string) => request<Applicant[]>('/hr/applicants', token)
+export const getInterviewers = (token: string) => request<Interviewer[]>('/hr/interviewers', token)
+export const scheduleApplicantInterview = (token: string, id: number, body: object) => request<ApplicantInterview>(`/hr/applicants/${id}/interviews`, token, { method: 'POST', body: JSON.stringify(body) })
 
 export const decideRequest = (token: string, id: number, decision: 'Aprobada' | 'Rechazada') =>
   request<AbsenceRequest>(`/hr/requests/${id}/decision`, token, {

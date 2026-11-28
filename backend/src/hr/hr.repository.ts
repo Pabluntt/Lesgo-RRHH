@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common'
 import { PoolClient } from 'pg'
 import { DatabaseService } from '../db/database.service'
-import { AbsenceRequest, Employee, EmploymentContract } from './hr.types'
+import { AbsenceRequest, Applicant, ApplicantInterview, Employee, EmploymentContract } from './hr.types'
 import { initialVacationDays } from './validation'
 
 const VACATION_TYPE = 'Vacaciones'
@@ -14,6 +14,8 @@ const statusLabels: Record<string, AbsenceRequest['status']> = {
 
 interface EmployeeRow { id_empleado: number; rut: string; nombre: string; apellido: string; email: string | null; telefono: string | null; direccion: string | null; fecha_nacimiento: string | null; rol: string | null; usados: number; has_user?: boolean }
 interface RequestRow { id_solicitud: number; id_empleado: number; tipo: string; fecha_inicio: string; fecha_fin: string; dias_solicitados: number; motivo: string | null; estado: string }
+interface ApplicantRow { id_postulante: number; nombre: string; apellido: string; email: string; telefono: string | null; cargo_postulado: string; fecha_postulacion: string; estado: Applicant['status']; observaciones: string | null }
+interface InterviewRow { id_entrevista: number; id_postulante: number; id_entrevistador: number | null; fecha_hora: string; tipo: ApplicantInterview['type']; entrevistador: string; modalidad: ApplicantInterview['modality']; observaciones: string | null; estado: ApplicantInterview['status'] }
 
 // Acceso a las tablas rrhh.* para usuarios, perfiles y solicitudes de vacaciones.
 @Injectable()
@@ -97,6 +99,58 @@ export class HrRepository {
     const rows = await this.db.query<{ id_contrato: number; id_empleado: number; fecha_inicio: string; fecha_fin: string | null; tipo_contrato: string; sueldo_base: string | number; estado: string }>(
       'SELECT id_contrato, id_empleado, fecha_inicio, fecha_fin, tipo_contrato, sueldo_base, estado FROM rrhh.contrato ORDER BY fecha_inicio DESC')
     return rows.map(row => ({ id: row.id_contrato, employeeId: row.id_empleado, startDate: row.fecha_inicio, endDate: row.fecha_fin ?? undefined, type: row.tipo_contrato, salary: Number(row.sueldo_base), status: row.estado === 'activo' ? 'Vigente' : 'Terminado' }))
+  }
+
+  async applicants(): Promise<Applicant[]> {
+    const rows = await this.db.query<ApplicantRow>(
+      `SELECT id_postulante, nombre, apellido, email, telefono, cargo_postulado, fecha_postulacion, estado, observaciones
+       FROM rrhh.postulante ORDER BY fecha_postulacion DESC, apellido, nombre`)
+    return Promise.all(rows.map(async row => ({
+      id: row.id_postulante, name: row.nombre, surname: row.apellido, email: row.email,
+      phone: row.telefono ?? undefined, position: row.cargo_postulado, appliedAt: row.fecha_postulacion,
+      status: row.estado, notes: row.observaciones ?? undefined, interviews: await this.applicantInterviews(row.id_postulante),
+    })))
+  }
+
+  async interviewers() {
+    return this.db.query<{ id: number; name: string }>(
+      `SELECT id_empleado AS id, concat(nombre, ' ', apellido) AS name
+       FROM rrhh.empleado WHERE estado = 'activo' ORDER BY apellido, nombre`)
+  }
+
+  async applicantInterviews(applicantId: number): Promise<ApplicantInterview[]> {
+    const rows = await this.db.query<InterviewRow>(
+      `SELECT i.id_entrevista, i.id_postulante, i.id_entrevistador,
+       to_char(i.fecha_hora AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS fecha_hora,
+       i.tipo, COALESCE(concat(e.nombre, ' ', e.apellido), i.entrevistador_legacy, 'Sin asignar') AS entrevistador,
+       i.modalidad, i.observaciones, i.estado
+       FROM rrhh.entrevista i LEFT JOIN rrhh.empleado e ON e.id_empleado = i.id_entrevistador
+       WHERE i.id_postulante = $1 ORDER BY i.fecha_hora`, [applicantId])
+    return rows.map(toInterview)
+  }
+
+  async createApplicantInterview(applicantId: number, data: { scheduledAt: string; type: ApplicantInterview['type']; interviewerId: number; modality: ApplicantInterview['modality']; notes?: string }) {
+    return this.db.transaction(async client => {
+      const [applicant] = (await client.query<{ estado: string }>('SELECT estado FROM rrhh.postulante WHERE id_postulante = $1 FOR UPDATE', [applicantId])).rows
+      if (!applicant) throw new NotFoundException('No se encontró al postulante')
+      if (['Seleccionado', 'Rechazado'].includes(applicant.estado)) throw new BadRequestException('No se puede agendar una entrevista para un proceso cerrado')
+      if (!(await client.query("SELECT 1 FROM rrhh.empleado WHERE id_empleado = $1 AND estado = 'activo'", [data.interviewerId])).rowCount) {
+        throw new BadRequestException('Selecciona un empleado activo como entrevistador')
+      }
+      const [created] = (await client.query<{ id_entrevista: number }>(
+        `INSERT INTO rrhh.entrevista (id_postulante, fecha_hora, tipo, id_entrevistador, modalidad, observaciones)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id_entrevista`,
+        [applicantId, data.scheduledAt, data.type, data.interviewerId, data.modality, data.notes ?? null])).rows
+      await client.query("UPDATE rrhh.postulante SET estado = 'Entrevista' WHERE id_postulante = $1", [applicantId])
+      const [row] = (await client.query<InterviewRow>(
+        `SELECT i.id_entrevista, i.id_postulante, i.id_entrevistador,
+         to_char(i.fecha_hora AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS fecha_hora,
+         i.tipo, COALESCE(concat(e.nombre, ' ', e.apellido), i.entrevistador_legacy, 'Sin asignar') AS entrevistador,
+         i.modalidad, i.observaciones, i.estado
+         FROM rrhh.entrevista i LEFT JOIN rrhh.empleado e ON e.id_empleado = i.id_entrevistador
+         WHERE i.id_entrevista = $1`, [created.id_entrevista])).rows
+      return toInterview(row)
+    })
   }
 
   async hasContract(id: number) {
@@ -236,6 +290,10 @@ function toRequest(row: RequestRow): AbsenceRequest {
 
 function toContract(row: { id_contrato: number; id_empleado: number; fecha_inicio: string; fecha_fin: string | null; tipo_contrato: string; sueldo_base: string | number; estado: string }): EmploymentContract {
   return { id: row.id_contrato, employeeId: row.id_empleado, startDate: row.fecha_inicio, endDate: row.fecha_fin ?? undefined, type: row.tipo_contrato, salary: Number(row.sueldo_base), status: row.estado === 'activo' ? 'Vigente' : 'Terminado' }
+}
+
+function toInterview(row: InterviewRow): ApplicantInterview {
+  return { id: row.id_entrevista, applicantId: row.id_postulante, interviewerId: row.id_entrevistador ?? undefined, scheduledAt: row.fecha_hora, type: row.tipo, interviewer: row.entrevistador, modality: row.modalidad, notes: row.observaciones ?? undefined, status: row.estado }
 }
 
 function audit(client: PoolClient, actorId: number | null, action: string, entity: string, recordId: number, value: object) {
