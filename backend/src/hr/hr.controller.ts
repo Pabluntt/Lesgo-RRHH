@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, UseGuards, Request } from '@nestjs/common'
+import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query, UseGuards, Request } from '@nestjs/common'
 import { AuthenticatedRequest, JwtAuthGuard } from '../auth/jwt-auth.guard'
 import { HrService } from './hr.service'
 import { AuthService } from '../auth/auth.service'
@@ -78,6 +78,25 @@ export class HrController {
     @Request() request: AuthenticatedRequest,
   ) {
     return this.hrService.decideRequest(id, body.decision, request.user, body.reason)
+  }
+
+  @Get('liquidaciones')
+  getPayrolls(@Query('estado') status?: string) {
+    return this.hrService.getPayrolls(status)
+  }
+
+  @Post('liquidaciones')
+  createPayroll(@Body() body: Parameters<HrService['createPayroll']>[0], @Request() request: AuthenticatedRequest) {
+    return this.hrService.createPayroll(body, request.user)
+  }
+
+  @Post('liquidaciones/:id/decision')
+  decidePayroll(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { decision: 'Aprobada' | 'Rechazada' },
+    @Request() request: AuthenticatedRequest,
+  ) {
+    return this.hrService.decidePayroll(id, body.decision, request.user)
   }
 
   @Post('contracts/:id/renew')

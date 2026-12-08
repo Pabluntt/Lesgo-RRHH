@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { businessDays, date, email, managerRoles, rut, text } from './validation'
 import { AuthenticatedUser } from '../auth/auth.types'
-import { AbsenceRequest, Applicant, ApplicantInterview, AuditLog, Employee, EmploymentContract } from './hr.types'
+import { AbsenceRequest, Applicant, ApplicantInterview, AuditLog, Employee, EmploymentContract, PayrollRequest } from './hr.types'
 import { HrRepository } from './hr.repository'
 
 const today = new Date()
@@ -165,6 +165,38 @@ export class HrService {
     const id = await this.repository.createContract(data, user.source === 'db' ? user.employeeId : null)
     this.addLog(user, 'Creó contrato', `Contrato #${id}, empleado #${employeeId}`)
     return { id, ...data, status: 'Vigente' as const }
+  }
+
+  // Sin restricción de rol (solo JWT): Finanzas consulta aquí las liquidaciones aprobadas.
+  async getPayrolls(status?: string): Promise<PayrollRequest[]> {
+    if (status === undefined) return this.repository.payrollRequests()
+    const normalized = status.toLowerCase()
+    if (!['pendiente', 'aprobada', 'rechazada'].includes(normalized)) throw new BadRequestException('Estado inválido: usa pendiente, aprobada o rechazada')
+    return this.repository.payrollRequests(normalized)
+  }
+
+  async createPayroll(body: { employeeId: number; contractId: number; period: string; netAmount: number; scheduledPaymentDate: string }, user: AuthenticatedUser) {
+    await this.requireManager(user)
+    const employeeId = Number(body.employeeId)
+    const contractId = Number(body.contractId)
+    const netAmount = Number(body.netAmount)
+    if (!Number.isInteger(employeeId) || employeeId < 1) throw new BadRequestException('Selecciona un empleado válido')
+    if (!Number.isInteger(contractId) || contractId < 1) throw new BadRequestException('Selecciona un contrato válido')
+    if (typeof body.period !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(body.period)) throw new BadRequestException('Período inválido: utiliza YYYY-MM')
+    // NUMERIC(10,2): máximo 99.999.999,99.
+    if (!Number.isFinite(netAmount) || netAmount <= 0 || netAmount >= 1e8) throw new BadRequestException('El monto líquido debe ser mayor que cero y menor que 100.000.000')
+    const data = { employeeId, contractId, period: body.period, netAmount: Math.round(netAmount * 100) / 100, scheduledPaymentDate: date(body.scheduledPaymentDate) }
+    const payroll = await this.repository.createPayroll(data, user.source === 'db' ? user.employeeId : null)
+    this.addLog(user, 'Creó liquidación', `Liquidación #${payroll.id}, empleado #${employeeId}, período ${data.period}`)
+    return payroll
+  }
+
+  async decidePayroll(id: number, decision: 'Aprobada' | 'Rechazada', user: AuthenticatedUser) {
+    await this.requireManager(user)
+    if (decision !== 'Aprobada' && decision !== 'Rechazada') throw new BadRequestException('La decisión debe ser Aprobada o Rechazada')
+    const payroll = await this.repository.decidePayroll(id, decision === 'Aprobada' ? 'aprobada' : 'rechazada', user.source === 'db' ? user.employeeId : null)
+    this.addLog(user, `${decision} liquidación`, `Liquidación #${id}`)
+    return payroll
   }
 
   async decideRequest(id: number, decision: 'Aprobada' | 'Rechazada', user: AuthenticatedUser, reason?: string) {

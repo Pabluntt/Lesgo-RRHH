@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common'
 import { PoolClient } from 'pg'
 import { DatabaseService } from '../db/database.service'
-import { AbsenceRequest, Applicant, ApplicantInterview, Employee, EmploymentContract, ManagedUser, ModuleUser } from './hr.types'
+import { AbsenceRequest, Applicant, ApplicantInterview, Employee, EmploymentContract, ManagedUser, ModuleUser, Payroll, PayrollRequest } from './hr.types'
 import { initialVacationDays } from './validation'
 
 const VACATION_TYPE = 'Vacaciones'
@@ -15,6 +15,8 @@ const statusLabels: Record<string, AbsenceRequest['status']> = {
 interface EmployeeRow { id_empleado: number; rut: string; nombre: string; apellido: string; email: string | null; telefono: string | null; direccion: string | null; fecha_nacimiento: string | null; rol: string | null; usados: number; has_user?: boolean }
 interface RequestRow { id_solicitud: number; id_empleado: number; tipo: string; fecha_inicio: string; fecha_fin: string; dias_solicitados: number; motivo: string | null; estado: string }
 interface ApplicantRow { id_postulante: number; nombre: string; apellido: string; email: string; telefono: string | null; cargo_postulado: string; fecha_postulacion: string; estado: Applicant['status']; observaciones: string | null }
+interface PayrollRequestRow { id_liquidacion: number; id_empleado: number; id_contrato: number; periodo: string; monto_liquido: string; fecha_programada_pago: string; estado_aprobacion: string }
+interface PayrollRow extends PayrollRequestRow { id_operacion_financiera: string | null; estado_autorizacion_financiera: string | null; monto_pagado: string | null; fecha_ejecucion_pago: string | null; id_movimiento_financiero: string | null; motivo_rechazo: string | null }
 interface InterviewRow { id_entrevista: number; id_postulante: number; id_entrevistador: number | null; fecha_hora: string; tipo: ApplicantInterview['type']; entrevistador: string; modalidad: ApplicantInterview['modality']; observaciones: string | null; estado: ApplicantInterview['status'] }
 
 // Acceso a las tablas rrhh.* para usuarios, perfiles y solicitudes de vacaciones.
@@ -308,6 +310,54 @@ export class HrRepository {
     })
   }
 
+  // Solo los campos del Input acordado con Finanzas.
+  async payrollRequests(status?: string): Promise<PayrollRequest[]> {
+    const rows = await this.db.query<PayrollRequestRow>(
+      `SELECT ${payrollRequestColumns} FROM rrhh.liquidacion
+       WHERE $1::text IS NULL OR estado_aprobacion = $1
+       ORDER BY periodo DESC, id_liquidacion DESC`, [status ?? null])
+    return rows.map(toPayrollRequest)
+  }
+
+  async createPayroll(data: { employeeId: number; contractId: number; period: string; netAmount: number; scheduledPaymentDate: string }, actorId: number | null) {
+    return this.db.transaction(async client => {
+      const periodStart = `${data.period}-01`
+      const [contract] = (await client.query<{ id_empleado: number; dentro_vigencia: boolean }>(
+        `SELECT id_empleado,
+           $2::date >= date_trunc('month', fecha_inicio)::date AND (fecha_fin IS NULL OR $2::date <= fecha_fin) AS dentro_vigencia
+         FROM rrhh.contrato WHERE id_contrato = $1`, [data.contractId, periodStart])).rows
+      if (!contract) throw new NotFoundException('Contrato no encontrado')
+      if (contract.id_empleado !== data.employeeId) throw new BadRequestException('El contrato no pertenece al empleado indicado')
+      if (!contract.dentro_vigencia) throw new BadRequestException('El período está fuera de la vigencia del contrato')
+      let row: PayrollRow
+      try {
+        [row] = (await client.query<PayrollRow>(
+          `INSERT INTO rrhh.liquidacion (id_empleado, id_contrato, periodo, monto_liquido, fecha_programada_pago)
+           VALUES ($1, $2, $3, $4, $5) RETURNING ${payrollColumns}`,
+          [data.employeeId, data.contractId, periodStart, data.netAmount, data.scheduledPaymentDate])).rows
+      } catch (error) {
+        if ((error as { code?: string }).code === '23505') throw new BadRequestException('Ya existe una liquidación para ese contrato y período')
+        throw error
+      }
+      await audit(client, actorId, 'CREATE', 'liquidacion', row.id_liquidacion, row)
+      return toPayroll(row)
+    })
+  }
+
+  async decidePayroll(id: number, status: 'aprobada' | 'rechazada', actorId: number | null) {
+    return this.db.transaction(async client => {
+      const [row] = (await client.query<PayrollRow>(
+        `UPDATE rrhh.liquidacion SET estado_aprobacion = $2
+         WHERE id_liquidacion = $1 AND estado_aprobacion = 'pendiente' RETURNING ${payrollColumns}`, [id, status])).rows
+      if (!row) {
+        if (!(await client.query('SELECT 1 FROM rrhh.liquidacion WHERE id_liquidacion = $1', [id])).rowCount) throw new NotFoundException('Liquidación no encontrada')
+        throw new BadRequestException('La liquidación ya fue resuelta')
+      }
+      await audit(client, actorId, 'UPDATE', 'liquidacion', id, { estado_aprobacion: status })
+      return toPayroll(row)
+    })
+  }
+
   async completeProfile(employeeId: number, data: { phone: string; address: string; birthDate: string }) {
     await this.db.transaction(async client => {
       const result = await client.query('UPDATE rrhh.empleado SET telefono = $2, direccion = $3, fecha_nacimiento = $4 WHERE id_empleado = $1',
@@ -362,6 +412,36 @@ function toRequest(row: RequestRow): AbsenceRequest {
 
 function toContract(row: { id_contrato: number; id_empleado: number; fecha_inicio: string; fecha_fin: string | null; tipo_contrato: string; sueldo_base: string | number; estado: string }): EmploymentContract {
   return { id: row.id_contrato, employeeId: row.id_empleado, startDate: row.fecha_inicio, endDate: row.fecha_fin ?? undefined, type: row.tipo_contrato, salary: Number(row.sueldo_base), status: row.estado === 'activo' ? 'Vigente' : 'Terminado' }
+}
+
+const payrollRequestColumns = `id_liquidacion, id_empleado, id_contrato, to_char(periodo, 'YYYY-MM') AS periodo, monto_liquido, fecha_programada_pago, estado_aprobacion`
+const payrollColumns = `${payrollRequestColumns},
+  id_operacion_financiera, estado_autorizacion_financiera, monto_pagado, fecha_ejecucion_pago, id_movimiento_financiero, motivo_rechazo`
+
+const payrollStatusLabels: Record<string, PayrollRequest['approvalStatus']> = { pendiente: 'Pendiente', aprobada: 'Aprobada', rechazada: 'Rechazada' }
+
+function toPayrollRequest(row: PayrollRequestRow): PayrollRequest {
+  return {
+    id: row.id_liquidacion,
+    employeeId: row.id_empleado,
+    contractId: row.id_contrato,
+    period: row.periodo,
+    netAmount: Number(row.monto_liquido),
+    scheduledPaymentDate: row.fecha_programada_pago,
+    approvalStatus: payrollStatusLabels[row.estado_aprobacion] ?? 'Pendiente',
+  }
+}
+
+function toPayroll(row: PayrollRow): Payroll {
+  return {
+    ...toPayrollRequest(row),
+    financialOperationId: row.id_operacion_financiera ?? undefined,
+    financialAuthorizationStatus: row.estado_autorizacion_financiera ?? undefined,
+    paidAmount: row.monto_pagado === null ? undefined : Number(row.monto_pagado),
+    paymentExecutionDate: row.fecha_ejecucion_pago ?? undefined,
+    financialMovementId: row.id_movimiento_financiero ?? undefined,
+    rejectionReason: row.motivo_rechazo ?? undefined,
+  }
 }
 
 function toInterview(row: InterviewRow): ApplicantInterview {

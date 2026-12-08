@@ -63,6 +63,28 @@ export interface Applicant {
   interviews: ApplicantInterview[]
 }
 
+// Solicitud de pago que RRHH entrega a Finanzas (Input acordado en la integración).
+export interface PayrollRequest {
+  id: number
+  employeeId: number
+  contractId: number
+  // Mes remunerado en formato 'YYYY-MM'.
+  period: string
+  netAmount: number
+  scheduledPaymentDate: string
+  approvalStatus: 'Pendiente' | 'Aprobada' | 'Rechazada'
+}
+
+// Liquidación completa (rrhh.liquidacion): la solicitud más la respuesta que completa Finanzas.
+export interface Payroll extends PayrollRequest {
+  financialOperationId?: string
+  financialAuthorizationStatus?: string
+  paidAmount?: number
+  paymentExecutionDate?: string
+  financialMovementId?: string
+  rejectionReason?: string
+}
+
 export interface AuditLog {
   id: number
   userId: number
