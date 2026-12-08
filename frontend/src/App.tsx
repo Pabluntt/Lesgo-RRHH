@@ -10,6 +10,7 @@ import {
   decideRequest,
   getDashboard,
   login,
+  authorizeModuleAccess,
   renewContract,
   terminateContract,
 } from './api'
@@ -32,9 +33,39 @@ const moduleUrls: Record<string, string> = {
   inventario: import.meta.env.VITE_MODULE_INVENTARIO_URL || 'http://localhost:5175',
   ventas: import.meta.env.VITE_MODULE_VENTAS_URL || 'http://localhost:5176',
   crm: import.meta.env.VITE_MODULE_CRM_URL || 'http://localhost:5177',
-  logistica: import.meta.env.VITE_MODULE_LOGISTICA_URL || 'http://localhost:5178',
+  logistica: import.meta.env.VITE_MODULE_LOGISTICA_URL || 'http://localhost:5173',
   finanzas: import.meta.env.VITE_MODULE_FINANZAS_URL || 'http://localhost:5179',
   postventa: import.meta.env.VITE_MODULE_POSTVENTA_URL || 'http://localhost:5180',
+}
+
+const moduleRoles: Record<string, string[]> = {
+  compras: ['JEFE_COMPRAS', 'ANALISTA_COMPRAS', 'ASISTENTE_COMPRAS'],
+  inventario: ['JEFE_BODEGA', 'OPERADOR_BODEGA', 'CONSULTA_BODEGA'],
+  ventas: ['JEFE_VENTAS', 'ANALISTA_VENTAS', 'ASISTENTE_VENTAS'],
+  crm: ['CRM_ADMIN', 'CRM_EJECUTIVO', 'CRM_ANALISTA'],
+  rrhh: ['Jefe RRHH', 'Jefe(a) RRHH', 'Jefe(a) de RRHH', 'Analista RRHH', 'Analista de RRHH', 'Asistente RRHH', 'Coordinador', 'Analista', 'Asistente', 'Supervisor'],
+  logistica: ['LOG_COORDINADOR', 'LOG_DESPACHO', 'LOG_RECEPCION'],
+  finanzas: ['JEFE_FINANZAS', 'ANALISTA_FINANZAS', 'ASISTENTE_FINANZAS', 'Contador'],
+  postventa: ['JEFE_POSTVENTA', 'ANALISTA_POSTVENTA', 'ASISTENTE_POSTVENTA'],
+}
+
+function hasModuleAccess(moduleId: string, role: string) {
+  return role === 'Administrador' || (moduleRoles[moduleId] ?? []).includes(role)
+}
+
+function getSavedRole() {
+  try {
+    const savedUser = JSON.parse(localStorage.getItem('lesgo-user') || 'null')
+    if (typeof savedUser?.role === 'string' && savedUser.role) return savedUser.role
+
+    const tokenPayload = localStorage.getItem('lesgo-token')?.split('.')[1]
+    if (!tokenPayload) return ''
+    const base64 = tokenPayload.replace(/-/g, '+').replace(/_/g, '/')
+    const payload = JSON.parse(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')))
+    return typeof payload.role === 'string' ? payload.role : ''
+  } catch {
+    return ''
+  }
 }
 
 const navItems: { name: Section; icon: string; group: string }[] = [
@@ -68,6 +99,7 @@ function App() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [moduleAccessError, setModuleAccessError] = useState('')
 
   const refresh = useCallback(async (activeToken: string) => {
     const data = await getDashboard(activeToken)
@@ -114,11 +146,20 @@ function App() {
 
   if (loading) return <div className="loading-screen"><span className="spinner" />Cargando espacio de trabajo…</div>
   if (!token || !dashboard) {
-    if (!token) return <LoginScreen onLogin={(newToken, userName) => { localStorage.setItem('lesgo-token', newToken); if (userName) localStorage.setItem('lesgo-user', JSON.stringify({ name: userName })); setSelectedModule(null); setToken(newToken) }} />
-    if (selectedModule !== 'rrhh') return <ModulePicker onSelect={(id) => {
-      if (id === 'rrhh') { setLoading(true); setSelectedModule(id); return }
-      const destination = moduleUrls[id]
-      if (destination) window.location.assign(destination)
+    if (!token) return <LoginScreen onLogin={(newToken, userName, role) => { localStorage.setItem('lesgo-token', newToken); if (userName) localStorage.setItem('lesgo-user', JSON.stringify({ name: userName, role })); setSelectedModule(null); setToken(newToken) }} />
+    if (selectedModule !== 'rrhh') return <ModulePicker accessError={moduleAccessError} onSelect={async (id) => {
+      setModuleAccessError('')
+      setLoading(true)
+      try {
+        await authorizeModuleAccess(token, id)
+        if (id === 'rrhh') { setSelectedModule(id); return }
+        const destination = moduleUrls[id]
+        if (!destination) throw new Error('No hay una URL configurada para este módulo')
+        window.location.assign(destination)
+      } catch (accessError) {
+        setModuleAccessError(accessError instanceof Error ? accessError.message : 'No se pudo validar el acceso al módulo')
+        setLoading(false)
+      }
     }} onLogout={handleLogout} />
     if (loading) return <div className="loading-screen"><span className="spinner" />Cargando espacio de trabajo…</div>
     return <div className="loading-screen"><span>No se pudo cargar Recursos Humanos. <button className="text-button" onClick={() => { setDashboard(null); setSelectedModule(null) }}>Volver a módulos</button></span></div>
@@ -174,14 +215,19 @@ function App() {
   )
 }
 
-function ModulePicker({ onSelect, onLogout }: { onSelect: (id: string) => void; onLogout: () => void }) {
-  const username = (() => {
-    try { return JSON.parse(localStorage.getItem('lesgo-user') || 'null')?.name as string | undefined } catch { return undefined }
+function ModulePicker({ onSelect, onLogout, accessError }: { onSelect: (id: string) => void | Promise<void>; onLogout: () => void; accessError: string }) {
+  const savedUser = (() => {
+    try { return JSON.parse(localStorage.getItem('lesgo-user') || 'null') as { name?: string } | null } catch { return null }
   })()
+  const username = savedUser?.name
+  const role = getSavedRole()
   return <main className="module-picker">
     <header className="module-topbar"><div className="login-brand"><span className="brand-mark">l</span><span>Lesgo</span></div><button className="module-logout" onClick={onLogout}>Cerrar sesión <span>↪</span></button></header>
-    <section className="module-content"><div className="module-intro"><p className="eyebrow">PLATAFORMA LESGO</p><h1>Hola{username ? `, ${username}` : ''}.<br /><span>¿A dónde vamos hoy?</span></h1><p>Selecciona un módulo para continuar con tu trabajo.</p></div>
-      <div className="module-grid">{modules.map((item, index) => <button key={item.id} className="module-card" onClick={() => onSelect(item.id)} style={{ animationDelay: `${index * 45}ms` }}><span className={`module-icon ${item.color}`}>{item.icon}</span><span className="module-card-copy"><b>{item.name}</b><small>{item.description}</small></span><span className="module-arrow">↗</span></button>)}</div>
+    <section className="module-content">{accessError && <div className="alert alert-error" role="alert">{accessError}</div>}<div className="module-intro"><p className="eyebrow">PLATAFORMA LESGO</p><h1>Hola{username ? `, ${username}` : ''}.<br /><span>¿A dónde vamos hoy?</span></h1><p>Rol: <b>{role || 'Sin rol asignado'}</b>. Selecciona un módulo habilitado para continuar.</p></div>
+      <div className="module-grid">{modules.map((item, index) => {
+        const allowed = hasModuleAccess(item.id, role)
+        return <button key={item.id} className={`module-card ${allowed ? '' : 'module-card-disabled'}`} onClick={() => onSelect(item.id)} disabled={!allowed} aria-disabled={!allowed} style={{ animationDelay: `${index * 45}ms` }}><span className={`module-icon ${item.color}`}>{item.icon}</span><span className="module-card-copy"><b>{item.name}</b><small>{allowed ? item.description : 'No habilitado para tu rol.'}</small></span><span className="module-arrow">{allowed ? '↗' : '🔒'}</span></button>
+      })}</div>
       <footer className="module-footer"><span>LESGO <i>·</i> PEOPLE FIRST</span><span>Un espacio para cada parte de tu negocio</span></footer>
     </section>
   </main>
@@ -204,7 +250,7 @@ function sectionDescription(section: Section) {
   return descriptions[section]
 }
 
-function LoginScreen({ onLogin }: { onLogin: (token: string, userName?: string) => void }) {
+function LoginScreen({ onLogin }: { onLogin: (token: string, userName?: string, role?: string) => void }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -216,7 +262,7 @@ function LoginScreen({ onLogin }: { onLogin: (token: string, userName?: string) 
     setError('')
     try {
       const result = await login(username, password)
-      onLogin(result.accessToken, result.user?.username)
+      onLogin(result.accessToken, result.user?.username, result.user?.role)
     } catch (loginError) {
       setError(loginError instanceof Error ? loginError.message : 'No se pudo iniciar sesión')
     } finally {

@@ -122,6 +122,8 @@ export async function login(username: string, password: string) {
 }
 
 export const getDashboard = (token: string) => request<DashboardData>('/hr/dashboard', token)
+export const authorizeModuleAccess = (token: string, moduleId: string) =>
+  request<{ moduleId: string; allowed: true }>(`/auth/modules/${encodeURIComponent(moduleId)}/access`, token)
 
 export const createEmployee = (token: string, body: object) => request<{ id: number }>('/hr/employees', token, { method: 'POST', body: JSON.stringify(body) })
 export const createUser = (token: string, body: object) => request('/hr/users', token, { method: 'POST', body: JSON.stringify(body) })

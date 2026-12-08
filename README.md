@@ -40,7 +40,9 @@ Direcciones locales:
 - Backend (NestJS): <http://localhost:3000>
 - Endpoint de estado: <http://localhost:3000/>
 
-Después de iniciar sesión, el selector abre Recursos Humanos en esta aplicación. Los otros siete módulos se redirigen a sus respectivas URLs, configurables en el frontend con `VITE_MODULE_COMPRAS_URL`, `VITE_MODULE_INVENTARIO_URL`, `VITE_MODULE_VENTAS_URL`, `VITE_MODULE_CRM_URL`, `VITE_MODULE_LOGISTICA_URL`, `VITE_MODULE_FINANZAS_URL` y `VITE_MODULE_POSTVENTA_URL`. En desarrollo tienen como valor inicial los puertos `5174` a `5180`; configura las URLs reales al levantar los demás frontends. Para Docker, define estas variables como argumentos de build del frontend.
+Después de iniciar sesión, el selector muestra los ocho módulos y habilita los que corresponden al rol de la cuenta. Los otros siete módulos se redirigen a sus respectivas URLs, configurables en el frontend con `VITE_MODULE_COMPRAS_URL`, `VITE_MODULE_INVENTARIO_URL`, `VITE_MODULE_VENTAS_URL`, `VITE_MODULE_CRM_URL`, `VITE_MODULE_LOGISTICA_URL`, `VITE_MODULE_FINANZAS_URL` y `VITE_MODULE_POSTVENTA_URL`. En desarrollo tienen como valor inicial los puertos `5174` a `5177`, `5173` para Logística y `5179` a `5180` para los dos restantes. Para Docker, define estas variables como argumentos de build del frontend. El selector bloquea visualmente los módulos no permitidos y, antes de redirigir, solicita al backend de RRHH validar el rol mediante una ruta protegida por JWT. Esta comprobación controla el acceso inicial desde Lesgo; para proteger las operaciones internas, cada módulo debe validar permisos en sus propios endpoints.
+
+El frontend del ERP de Logística se abre en <http://localhost:5173>. Desde el directorio `ERP-Logistica`, ejecuta `npm run dev` para levantar frontend y backend; el `docker compose` actual de ese repositorio publica solo el backend en el puerto `3001`.
 
 También puedes iniciar cada aplicación por separado:
 
@@ -67,8 +69,8 @@ docker compose up --build
 Direcciones con Docker:
 
 - Frontend (Nginx): <http://localhost:8081>
-- Backend (NestJS): <http://localhost:3001>
-- Endpoint de estado: <http://localhost:3001/>
+- Backend (NestJS): <http://localhost:3002>
+- Endpoint de estado: <http://localhost:3002/>
 
 En Docker, el navegador consume la API por la ruta `/api` del frontend; Nginx la reenvía al servicio backend dentro de la red de Compose.
 
