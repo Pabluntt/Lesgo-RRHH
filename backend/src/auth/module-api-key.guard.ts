@@ -1,18 +1,20 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common'
-import { Request } from 'express'
 import { timingSafeEqual } from 'node:crypto'
 import { MODULE_ROLE_MAP } from '../hr/module-roles'
 
-interface ModuleApiRequest extends Request {
-  moduleCaller?: string
+interface ModuleApiRequest {
+  headers: Record<string, string | string[] | undefined>
+  params: { moduleId?: string }
 }
 
 @Injectable()
 export class ModuleApiKeyGuard implements CanActivate {
   canActivate(context: ExecutionContext) {
     const request = context.switchToHttp().getRequest<ModuleApiRequest>()
-    const callerModule = request.header('x-caller-module')
-    const suppliedKey = request.header('x-module-api-key')
+    const callerHeader = request.headers['x-caller-module']
+    const keyHeader = request.headers['x-module-api-key']
+    const callerModule = Array.isArray(callerHeader) ? callerHeader[0] : callerHeader
+    const suppliedKey = Array.isArray(keyHeader) ? keyHeader[0] : keyHeader
     const rawKeys = process.env.MODULE_API_KEYS
 
     if (!rawKeys) throw new ServiceUnavailableException('La autenticación de módulos no está configurada')
@@ -41,7 +43,6 @@ export class ModuleApiKeyGuard implements CanActivate {
     if (targetModule && targetModule !== callerModule) {
       throw new ForbiddenException('La clave solo permite consultar datos de su propio módulo')
     }
-    request.moduleCaller = callerModule
     return true
   }
 
