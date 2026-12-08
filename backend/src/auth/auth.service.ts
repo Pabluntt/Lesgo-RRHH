@@ -5,6 +5,7 @@ import { email, rut, text } from '../hr/validation'
 import { JwtService } from '@nestjs/jwt'
 import * as bcrypt from 'bcryptjs'
 import { AuthenticatedUser, DemoUser } from './auth.types'
+import { MODULE_ROLE_MAP } from '../hr/module-roles'
 
 // Administrador de prueba en memoria; las cuentas creadas desde el formulario viven en rrhh.usuario.
 const demoUsers: DemoUser[] = [
@@ -17,28 +18,65 @@ const demoUsers: DemoUser[] = [
   },
 ]
 
-const moduleRoles: Record<string, string[]> = {
-  compras: ['JEFE_COMPRAS', 'ANALISTA_COMPRAS', 'ASISTENTE_COMPRAS'],
-  inventario: ['JEFE_BODEGA', 'OPERADOR_BODEGA', 'CONSULTA_BODEGA'],
-  ventas: ['JEFE_VENTAS', 'ANALISTA_VENTAS', 'ASISTENTE_VENTAS'],
-  crm: ['CRM_ADMIN', 'CRM_EJECUTIVO', 'CRM_ANALISTA'],
-  rrhh: ['Jefe RRHH', 'Jefe(a) RRHH', 'Jefe(a) de RRHH', 'Analista RRHH', 'Analista de RRHH', 'Asistente RRHH', 'Coordinador', 'Analista', 'Asistente', 'Supervisor'],
-  logistica: ['LOG_COORDINADOR', 'LOG_DESPACHO', 'LOG_RECEPCION'],
-  finanzas: ['JEFE_FINANZAS', 'ANALISTA_FINANZAS', 'ASISTENTE_FINANZAS', 'Contador'],
-  postventa: ['JEFE_POSTVENTA', 'ANALISTA_POSTVENTA', 'ASISTENTE_POSTVENTA'],
-}
-
 @Injectable()
 export class AuthService {
   constructor(private readonly jwtService: JwtService, private readonly hr: HrService, private readonly repository: HrRepository) {}
 
   assertModuleAccess(moduleId: string, user: AuthenticatedUser) {
-    const roles = moduleRoles[moduleId]
+    const roles = Object.prototype.hasOwnProperty.call(MODULE_ROLE_MAP, moduleId) ? MODULE_ROLE_MAP[moduleId] : undefined
     if (!roles) throw new BadRequestException('Módulo inválido')
     if (user.role !== 'Administrador' && !roles.includes(user.role)) {
       throw new ForbiddenException('Tu rol no tiene acceso a este módulo')
     }
     return { moduleId, allowed: true }
+  }
+
+  async getModuleUsers(moduleId: string, role?: string) {
+    const moduleRoles = Object.prototype.hasOwnProperty.call(MODULE_ROLE_MAP, moduleId) ? MODULE_ROLE_MAP[moduleId] : undefined
+    if (!moduleRoles) throw new BadRequestException('Módulo inválido')
+    if (role !== undefined && !moduleRoles.includes(role)) throw new BadRequestException('El rol no pertenece al módulo indicado')
+    return this.repository.moduleUsers(moduleRoles, role)
+  }
+
+  async checkEmployeeCanPerform(moduleId: string, employeeId: number, requiredRole: string) {
+    const moduleRoles = Object.prototype.hasOwnProperty.call(MODULE_ROLE_MAP, moduleId) ? MODULE_ROLE_MAP[moduleId] : undefined
+    if (!moduleRoles) throw new BadRequestException('Módulo inválido')
+    if (!Number.isInteger(employeeId) || employeeId < 1) throw new BadRequestException('ID de empleado inválido')
+    if (typeof requiredRole !== 'string' || !moduleRoles.includes(requiredRole)) {
+      throw new BadRequestException('El rol requerido no pertenece al módulo indicado')
+    }
+    return { moduleId, ...(await this.repository.checkEmployeeCapability(employeeId, requiredRole)) }
+  }
+
+  async managedUsers(actor: AuthenticatedUser) {
+    await this.hr.requireManager(actor)
+    return this.repository.managedUsers()
+  }
+
+  async updateManagedUser(employeeId: number, body: { role?: string; status?: string; password?: string }, actor: AuthenticatedUser) {
+    await this.hr.requireManager(actor)
+    if (!Number.isInteger(employeeId) || employeeId < 1) throw new BadRequestException('Usuario inválido')
+    const changes: { role?: string; status?: 'activo' | 'inactivo' | 'bloqueado'; passwordHash?: string } = {}
+    if (body.role !== undefined) {
+      if (typeof body.role !== 'string' || !body.role.trim()) throw new BadRequestException('Selecciona un rol válido')
+      changes.role = text(body.role, 'Rol')
+    }
+    if (body.status !== undefined) {
+      if (typeof body.status !== 'string' || !['activo', 'inactivo', 'bloqueado'].includes(body.status)) throw new BadRequestException('Estado de usuario inválido')
+      changes.status = body.status as 'activo' | 'inactivo' | 'bloqueado'
+    }
+    if (body.password !== undefined) {
+      if (typeof body.password !== 'string' || body.password.length < 8 || Buffer.byteLength(body.password) > 72) {
+        throw new BadRequestException('La contraseña debe tener al menos 8 caracteres y máximo 72 bytes')
+      }
+      changes.passwordHash = await bcrypt.hash(body.password, 10)
+    }
+    if (!Object.keys(changes).length) throw new BadRequestException('No hay cambios para guardar')
+    await this.repository.updateManagedUser(employeeId, changes, actor.source === 'db' ? actor.employeeId : null)
+    this.hr.addLog(actor, 'Actualizó usuario', `Empleado #${employeeId}${changes.role ? `, rol ${changes.role}` : ''}${changes.status ? `, estado ${changes.status}` : ''}${changes.passwordHash ? ', contraseña restablecida' : ''}`)
+    const updated = (await this.repository.managedUsers()).find(user => user.id === employeeId)
+    if (!updated) throw new BadRequestException('No se pudo recuperar el usuario actualizado')
+    return updated
   }
 
   async createUser(body: { employeeId?: number; password: string; role: string; email?: string; name?: string; surname?: string; rut?: string }, actor: AuthenticatedUser) {

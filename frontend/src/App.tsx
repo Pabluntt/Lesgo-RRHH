@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
 import { UserForm, EmployeeForm, ContractForm, ProfileForm, VacationForm } from './PeopleForms'
+import UserManagement from './UserManagement'
 import ApplicantsView from './ApplicantsView'
 import {
   AbsenceRequest,
@@ -15,7 +16,7 @@ import {
   terminateContract,
 } from './api'
 
-type Section = 'Plantilla' | 'Postulantes' | 'Licencias' | 'Vacaciones' | 'Mis vacaciones' | 'Mi Cuenta' | 'Contratos' | 'Desvinculaciones' | 'Crear usuarios' | 'Crear empleado' | 'Crear contrato'
+type Section = 'Plantilla' | 'Postulantes' | 'Licencias' | 'Vacaciones' | 'Mis vacaciones' | 'Mi Cuenta' | 'Contratos' | 'Desvinculaciones' | 'Usuarios y roles' | 'Crear empleado' | 'Crear contrato'
 
 const modules = [
   { id: 'compras', name: 'Compras', description: 'Gestiona órdenes y proveedores.', icon: '▤', color: 'coral' },
@@ -79,7 +80,7 @@ const navItems: { name: Section; icon: string; group: string }[] = [
   { name: 'Desvinculaciones', icon: '↗', group: 'GESTIÓN' },
   { name: 'Mis vacaciones', icon: '☼', group: 'MI ESPACIO' },
   { name: 'Mi Cuenta', icon: '○', group: 'CUENTA' },
-  { name: 'Crear usuarios', icon: '+', group: 'CUENTA' },
+  { name: 'Usuarios y roles', icon: '♙', group: 'CUENTA' },
 ]
 
 function formatDate(value: string) {
@@ -169,7 +170,7 @@ function App() {
   const manager = ['Administrador', 'Jefe RRHH'].includes(dashboard.account.role)
   if (employee && !employee.profileComplete) return <ProfileForm token={token} employee={employee} onSaved={() => refresh(token)} onLogout={handleLogout} />
   const pendingCount = dashboard.requests.filter((request) => request.status === 'Pendiente').length
-  const visibleNav = navItems.filter(item => manager || !['Crear usuarios', 'Crear empleado', 'Crear contrato', 'Desvinculaciones', 'Postulantes'].includes(item.name))
+  const visibleNav = navItems.filter(item => manager || !['Usuarios y roles', 'Crear empleado', 'Crear contrato', 'Desvinculaciones', 'Postulantes'].includes(item.name))
   const self = dashboard.employees.find((item) => item.id === dashboard.account.employeeId)
 
   return (
@@ -198,7 +199,7 @@ function App() {
           {error && <div className="alert alert-error">{error}<button onClick={() => setError('')}>×</button></div>}
           {notice && <div className="alert alert-success">{notice}<button onClick={() => setNotice('')}>×</button></div>}
           {section === 'Plantilla' && <PeopleView employees={dashboard.employees} requests={dashboard.requests} contracts={dashboard.contracts} />}
-          {section === 'Crear usuarios' && manager && <UserForm token={token} roles={dashboard.roles} employees={dashboard.employees} onSaved={() => refresh(token)} />}
+          {section === 'Usuarios y roles' && manager && <div className="user-admin-layout"><UserForm token={token} roles={dashboard.roles} employees={dashboard.employees} onSaved={() => refresh(token)} /><UserManagement key={dashboard.employees.filter(employee => employee.hasUser).length} token={token} roles={dashboard.roles} currentEmployeeId={dashboard.account.employeeId} onSaved={() => refresh(token)} /></div>}
           {section === 'Crear empleado' && manager && <EmployeeForm token={token} onSaved={() => refresh(token)} />}
           {section === 'Crear contrato' && manager && <ContractForm token={token} employees={dashboard.employees} onSaved={() => refresh(token)} />}
           {section === 'Postulantes' && manager && <ApplicantsView token={token} />}
@@ -243,7 +244,7 @@ function sectionDescription(section: Section) {
     'Mi Cuenta': 'Consulta la información de tu cuenta y perfil.',
     Contratos: 'Administra vigencias, renovaciones y alertas contractuales.',
     Desvinculaciones: 'Registro de procesos de salida y finiquitos.',
-    'Crear usuarios': 'Asocia una cuenta y un rol a un empleado ya registrado.',
+    'Usuarios y roles': 'Crea cuentas y administra sus roles, estado y contraseñas.',
     'Crear empleado': 'Registra los datos personales y laborales de una persona.',
     'Crear contrato': 'Asocia las condiciones de contratación a un empleado.',
   }

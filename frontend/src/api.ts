@@ -127,6 +127,20 @@ export const authorizeModuleAccess = (token: string, moduleId: string) =>
 
 export const createEmployee = (token: string, body: object) => request<{ id: number }>('/hr/employees', token, { method: 'POST', body: JSON.stringify(body) })
 export const createUser = (token: string, body: object) => request('/hr/users', token, { method: 'POST', body: JSON.stringify(body) })
+
+export interface ManagedUser {
+  id: number
+  name: string
+  email: string
+  role: string
+  status: 'activo' | 'inactivo' | 'bloqueado'
+  lastLogin?: string
+}
+
+export const getManagedUsers = (token: string) => request<ManagedUser[]>('/hr/users', token)
+export const updateManagedUser = (token: string, id: number, body: { role?: string; status?: ManagedUser['status']; password?: string }) =>
+  request<ManagedUser>(`/hr/users/${id}`, token, { method: 'PATCH', body: JSON.stringify(body) })
+
 export const createContract = (token: string, body: object) => request<EmploymentContract>('/hr/contracts', token, { method: 'POST', body: JSON.stringify(body) })
 export const getApplicants = (token: string) => request<Applicant[]>('/hr/applicants', token)
 export const getInterviewers = (token: string) => request<Interviewer[]>('/hr/interviewers', token)

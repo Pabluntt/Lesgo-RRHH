@@ -143,3 +143,7 @@ Compila ambas aplicaciones para producción:
 ```bash
 npm run build
 ```
+
+## APIs de integración entre módulos
+
+Consulta [docs/APIS_MODULOS.md](docs/APIS_MODULOS.md) para configurar las credenciales de servicio, listar usuarios elegibles y validar responsables desde otros módulos.

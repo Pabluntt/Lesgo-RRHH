@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post, UseGuards, Request } from '@nestjs/common'
+import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, UseGuards, Request } from '@nestjs/common'
 import { AuthenticatedRequest, JwtAuthGuard } from '../auth/jwt-auth.guard'
 import { HrService } from './hr.service'
 import { AuthService } from '../auth/auth.service'
@@ -11,6 +11,20 @@ export class HrController {
   @Post('users')
   createUser(@Body() body: Parameters<AuthService['createUser']>[0], @Request() request: AuthenticatedRequest) {
     return this.auth.createUser(body, request.user)
+  }
+
+  @Get('users')
+  getUsers(@Request() request: AuthenticatedRequest) {
+    return this.auth.managedUsers(request.user)
+  }
+
+  @Patch('users/:id')
+  updateUser(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { role?: string; status?: string; password?: string },
+    @Request() request: AuthenticatedRequest,
+  ) {
+    return this.auth.updateManagedUser(id, body, request.user)
   }
 
   @Post('employees')

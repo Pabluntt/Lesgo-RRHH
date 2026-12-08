@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common'
 import { PoolClient } from 'pg'
 import { DatabaseService } from '../db/database.service'
-import { AbsenceRequest, Applicant, ApplicantInterview, Employee, EmploymentContract } from './hr.types'
+import { AbsenceRequest, Applicant, ApplicantInterview, Employee, EmploymentContract, ManagedUser, ModuleUser } from './hr.types'
 import { initialVacationDays } from './validation'
 
 const VACATION_TYPE = 'Vacaciones'
@@ -24,6 +24,78 @@ export class HrRepository {
 
   async roles() {
     return (await this.db.query<{ nombre: string }>('SELECT nombre FROM rrhh.rol ORDER BY id_rol')).map(row => row.nombre)
+  }
+
+  async moduleUsers(moduleRoles: string[], role?: string): Promise<ModuleUser[]> {
+    return this.db.query<ModuleUser>(
+      `SELECT e.id_empleado AS "employeeId", concat(e.nombre, ' ', e.apellido) AS name,
+         array_agg(DISTINCT r.nombre ORDER BY r.nombre) AS roles
+       FROM rrhh.usuario u
+       JOIN rrhh.empleado e USING (id_empleado)
+       JOIN rrhh.empleado_rol er USING (id_empleado)
+       JOIN rrhh.rol r USING (id_rol)
+       WHERE e.estado = 'activo' AND u.estado = 'activo'
+         AND r.nombre = ANY($1::text[])
+         AND ($2::text IS NULL OR r.nombre = $2)
+       GROUP BY e.id_empleado, e.nombre, e.apellido
+       ORDER BY e.apellido, e.nombre`, [moduleRoles, role ?? null])
+  }
+
+  async checkEmployeeCapability(employeeId: number, requiredRole: string) {
+    const [row] = await this.db.query<{ employee_status: string; account_status: string | null; has_account: boolean; has_role: boolean }>(
+      `SELECT e.estado AS employee_status, u.estado AS account_status,
+         (u.id_empleado IS NOT NULL) AS has_account,
+         EXISTS (
+           SELECT 1 FROM rrhh.empleado_rol er JOIN rrhh.rol r USING (id_rol)
+           WHERE er.id_empleado = e.id_empleado AND r.nombre = $2
+         ) AS has_role
+       FROM rrhh.empleado e
+       LEFT JOIN rrhh.usuario u USING (id_empleado)
+       WHERE e.id_empleado = $1`, [employeeId, requiredRole])
+    if (!row) return { employeeId, requiredRole, allowed: false, reason: 'EMPLOYEE_NOT_FOUND' as const }
+    if (row.employee_status !== 'activo') return { employeeId, requiredRole, allowed: false, reason: 'EMPLOYEE_INACTIVE' as const }
+    if (!row.has_account) return { employeeId, requiredRole, allowed: false, reason: 'NO_USER_ACCOUNT' as const }
+    if (row.account_status !== 'activo') return { employeeId, requiredRole, allowed: false, reason: 'USER_INACTIVE' as const }
+    if (!row.has_role) return { employeeId, requiredRole, allowed: false, reason: 'ROLE_NOT_ASSIGNED' as const }
+    return { employeeId, requiredRole, allowed: true, reason: 'ELIGIBLE' as const }
+  }
+
+  async managedUsers(): Promise<ManagedUser[]> {
+    const rows = await this.db.query<{ id: number; name: string; email: string | null; role: string | null; status: ManagedUser['status']; lastLogin: string | null }>(
+      `SELECT u.id_empleado AS id, concat(e.nombre, ' ', e.apellido) AS name, e.email,
+         ${roleSubquery} AS role, u.estado AS status, u.ultimo_login AS "lastLogin"
+       FROM rrhh.usuario u JOIN rrhh.empleado e USING (id_empleado)
+       ORDER BY e.apellido, e.nombre`)
+    return rows.map(row => ({ id: row.id, name: row.name, email: row.email ?? '', role: row.role ?? 'Sin rol', status: row.status, lastLogin: row.lastLogin ?? undefined }))
+  }
+
+  async updateManagedUser(employeeId: number, data: { role?: string; status?: ManagedUser['status']; passwordHash?: string }, actorId: number | null) {
+    return this.db.transaction(async client => {
+      const [user] = (await client.query<{ id_empleado: number }>(
+        'SELECT id_empleado FROM rrhh.usuario WHERE id_empleado = $1 FOR UPDATE', [employeeId])).rows
+      if (!user) throw new NotFoundException('Usuario no encontrado')
+      if (data.role !== undefined) {
+        const [role] = (await client.query<{ id_rol: number }>('SELECT id_rol FROM rrhh.rol WHERE nombre = $1', [data.role])).rows
+        if (!role) throw new BadRequestException('Rol inválido')
+        await client.query('DELETE FROM rrhh.empleado_rol WHERE id_empleado = $1', [employeeId])
+        await client.query('INSERT INTO rrhh.empleado_rol (id_empleado, id_rol) VALUES ($1, $2)', [employeeId, role.id_rol])
+      }
+      const assignments: string[] = []
+      const values: unknown[] = []
+      if (data.status !== undefined) { values.push(data.status); assignments.push(`estado = $${values.length}`) }
+      if (data.passwordHash !== undefined) { values.push(data.passwordHash); assignments.push(`password_hash = $${values.length}`) }
+      if (data.status === 'activo') assignments.push('intentos_fallidos = 0')
+      if (assignments.length) {
+        values.push(employeeId)
+        await client.query(`UPDATE rrhh.usuario SET ${assignments.join(', ')} WHERE id_empleado = $${values.length}`, values)
+      }
+      await audit(client, actorId, 'UPDATE', 'usuario', employeeId, {
+        id_empleado: employeeId,
+        ...(data.role !== undefined ? { rol: data.role } : {}),
+        ...(data.status !== undefined ? { estado: data.status } : {}),
+        ...(data.passwordHash !== undefined ? { clave_actualizada: true } : {}),
+      })
+    })
   }
 
   async findLogin(email: string) {

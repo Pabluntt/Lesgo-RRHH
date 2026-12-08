@@ -348,3 +348,16 @@ td { font-size: 12px; padding-top: 14px; padding-bottom: 14px; }
   .live-indicator { font-size: 0; }
   .content-wrap { padding-top: 28px; }
 }
+
+
+.user-admin-layout { display: grid; grid-template-columns: minmax(270px, .75fr) minmax(0, 1.5fr); align-items: start; gap: 18px; }
+.user-admin-layout > .people-form { width: 100%; max-width: none; }
+.user-management { min-width: 0; }
+.user-management .data-card-heading { align-items: flex-start; }
+.user-management-alert { margin: 0 18px 12px; }
+.user-management-empty { margin: 0; padding: 20px; color: var(--text-muted); font-size: 12px; }
+.users-table { min-width: 900px; }
+.users-table td select, .users-table td input { width: 100%; min-width: 135px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 7px; color: #45414a; background: #fff; font: inherit; font-size: 10px; }
+.users-table td input { min-width: 155px; }
+.user-save-button { padding: 8px 10px; white-space: nowrap; }
+@media (max-width: 1050px) { .user-admin-layout { grid-template-columns: 1fr; } }

@@ -72,3 +72,21 @@ export interface AuditLog {
   details: string
   occurredAt: string
 }
+
+export interface ManagedUser {
+  id: number
+  name: string
+  email: string
+  role: string
+  status: 'activo' | 'inactivo' | 'bloqueado'
+  lastLogin?: string
+}
+
+
+export type CapabilityReason = 'ELIGIBLE' | 'EMPLOYEE_NOT_FOUND' | 'EMPLOYEE_INACTIVE' | 'NO_USER_ACCOUNT' | 'USER_INACTIVE' | 'ROLE_NOT_ASSIGNED'
+
+export interface ModuleUser {
+  employeeId: number
+  name: string
+  roles: string[]
+}
