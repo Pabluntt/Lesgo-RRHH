@@ -3,6 +3,19 @@
 .people-form { display: grid; gap: 16px; padding: 28px; max-width: 640px; }
 .people-form label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
 .people-form input, .people-form select { min-width: 0; width: 100%; padding: 10px 12px; border: 1px solid #ccc; border-radius: 8px; background: white; color: #25233a; font: inherit; }
+.centered-form { margin-inline: auto; }
+.cargo-row { display: flex; align-items: center; gap: 8px; }
+.cargo-row select { flex: 1; }
+.cargo-remove { flex: none; display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 8px; background: #fbefee; color: #a66e6a; cursor: pointer; transition: background .15s, color .15s; }
+.cargo-remove:hover { background: #f5dedc; color: #8a524e; }
+.people-form .cargo-filter { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px dashed #d8d6e3; border-radius: 10px; background: #f8f8fb; }
+.people-form .cargo-filter span { flex: none; color: #667085; font-size: 12px; font-weight: 600; }
+.people-form .cargo-filter select { flex: 1; padding: 6px 10px; font-size: 13px; }
+.people-form .cargo-list-title { margin: 4px 0 -4px; font-size: 14px; font-weight: 600; }
+@media (max-width: 560px) { .people-form .cargo-filter { flex-direction: column; align-items: stretch; } }
+.money-input { position: relative; }
+.money-input > span { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #6b6880; font-weight: 400; pointer-events: none; }
+.people-form .money-input input { padding-left: 26px; }
 .people-form h1, .people-form h2 { font-size: 22px; font-weight: 700; }
 .people-form p { font-size: 14px; line-height: 1.6; }
 .vacation-dialog { margin: auto; border: 0; border-radius: 12px; width: min(640px, 94vw); max-height: 90vh; overflow-y: auto; }
@@ -365,7 +378,6 @@ td { font-size: 12px; padding-top: 14px; padding-bottom: 14px; }
  .cargo-assignment { display:grid; gap:10px; margin:0; padding:14px; border:1px solid #e7e8ee; border-radius:12px; }
  .cargo-assignment .cargo-select { display:flex; align-items:center; gap:10px; }
  .cargo-assignment .cargo-select span { margin-left:auto; color:#667085; }
- .catalog-message { color:#5141a6; font-size:.9rem; }
 .user-management { min-width: 0; }
 .user-management .data-card-heading { align-items: flex-start; }
 .user-management-alert { margin: 0 18px 12px; }

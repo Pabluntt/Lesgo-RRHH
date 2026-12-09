@@ -220,7 +220,7 @@ function App() {
           {section === 'Mis vacaciones' && <MyVacationsView token={token} employee={self} requests={dashboard.requests} onSaved={() => refresh(token)} />}
           {section === 'Contratos' && <ContractsView contracts={dashboard.contracts} employees={dashboard.employees} busy={busy || !manager} onRenew={(id) => runAction(() => renewContract(token, id), 'Contrato renovado por un año.')} onTerminate={(id) => runAction(() => terminateContract(token, id), 'Contrato terminado anticipadamente.')} />}
           {section === 'Mi Cuenta' && <AccountView account={dashboard.account} logs={dashboard.logs} />}
-          {section === 'Desvinculaciones' && manager && <TerminationView token={token} employees={dashboard.employees} />}
+          {section === 'Desvinculaciones' && manager && <TerminationView token={token} employees={dashboard.employees} contracts={dashboard.contracts} />}
           {section === 'Liquidaciones' && manager && <PayrollView token={token} employees={dashboard.employees} contracts={dashboard.contracts} />}
           <footer className="page-footer"><span>Lesgo People <span className="footer-dot">·</span> Gestión de talento</span><span>Panel de Recursos Humanos</span></footer>
         </div>
@@ -329,21 +329,37 @@ function PayrollView({token,employees,contracts}:{token:string;employees:Employe
  const [rows,setRows]=useState<PayrollRequest[]>([]);const [error,setError]=useState('');const [busy,setBusy]=useState(false)
  const [notice,setNotice]=useState('');const [createError,setCreateError]=useState('');const createDialog=useRef<HTMLDialogElement>(null)
  const load=useCallback(()=>getPayrolls(token).then(setRows).catch(e=>setError(e instanceof Error?e.message:'No se pudieron cargar las liquidaciones')),[token]);useEffect(()=>{void load()},[load])
+ const [employeeId,setEmployeeId]=useState('');const [contractId,setContractId]=useState('')
+ const employeeContracts=contracts.filter(c=>String(c.employeeId)===employeeId)
+ // Monto en CLP: solo dígitos (sin decimales), máx. 8 dígitos por el límite del backend (< 100.000.000).
+ const [netAmount,setNetAmount]=useState('')
+ const changeNetAmount=(value:string)=>setNetAmount(value.replace(/\D/g,'').replace(/^0+/,'').slice(0,8))
+ const resetSelection=()=>{setEmployeeId('');setContractId('');setNetAmount('')}
+ const selectEmployee=(id:string)=>{
+  setEmployeeId(id)
+  // Preselecciona el contrato vigente; si no hay, pero tiene un único contrato, usa ese.
+  const own=contracts.filter(c=>String(c.employeeId)===id)
+  const active=own.find(c=>c.status==='Vigente')??(own.length===1?own[0]:undefined)
+  setContractId(active?String(active.id):'')
+ }
  const openCreate=()=>{setCreateError('');createDialog.current?.showModal()}
- const submit=async(event:FormEvent<HTMLFormElement>)=>{event.preventDefault();const form=event.currentTarget;setBusy(true);setCreateError('');setNotice('');try{await createPayroll(token,Object.fromEntries(new FormData(form)));form.reset();createDialog.current?.close();setNotice('Liquidación creada.');await load()}catch(e){setCreateError(e instanceof Error?e.message:'No se pudo crear la liquidación')}finally{setBusy(false)}}
+ const submit=async(event:FormEvent<HTMLFormElement>)=>{event.preventDefault();const form=event.currentTarget;setBusy(true);setCreateError('');setNotice('');try{await createPayroll(token,Object.fromEntries(new FormData(form)));form.reset();resetSelection();createDialog.current?.close();setNotice('Liquidación creada.');await load()}catch(e){setCreateError(e instanceof Error?e.message:'No se pudo crear la liquidación')}finally{setBusy(false)}}
  const decide=async(id:number,decision:'Aprobada'|'Rechazada')=>{setBusy(true);setError('');try{await decidePayroll(token,id,decision);await load()}catch(e){setError(e instanceof Error?e.message:'No se pudo actualizar')}finally{setBusy(false)}}
  return <div className="data-card"><div className="data-card-heading"><div><h2>Liquidaciones</h2><p>RRHH genera solicitudes aprobables; Finanzas consume las aprobadas.</p></div><button className="primary-button" onClick={openCreate}>＋ Nueva liquidación</button></div>{error&&<div className="alert alert-error">{error}</div>}{notice&&<div role="status" className="alert alert-success">{notice}</div>}
   <dialog ref={createDialog} className="vacation-dialog" aria-labelledby="payroll-create-title">
     <form className="people-form" onSubmit={event=>void submit(event)}>
       <h2 id="payroll-create-title">Nueva liquidación</h2>
-      <label>Empleado<select name="employeeId" required defaultValue=""><option value="" disabled>Selecciona</option>{employees.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
-      <label>Contrato<select name="contractId" required defaultValue=""><option value="" disabled>Selecciona</option>{contracts.filter(c=>c.status==='Vigente').map(c=><option key={c.id} value={c.id}>Contrato #{c.id} · {employees.find(e=>e.id===c.employeeId)?.name}</option>)}</select></label>
+      <label>Empleado<select name="employeeId" required value={employeeId} onChange={e=>selectEmployee(e.target.value)}><option value="" disabled>Selecciona una persona</option>{employees.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
+      <label>Contrato<select name="contractId" required value={contractId} onChange={e=>setContractId(e.target.value)} disabled={!employeeId}>
+        <option value="" disabled>{!employeeId?'Primero selecciona una persona':employeeContracts.length?'Selecciona un contrato':'La persona no tiene contratos registrados'}</option>
+        {employeeContracts.map(c=><option key={c.id} value={c.id}>Contrato #{c.id} · {c.type} · desde {formatDate(c.startDate)}{c.endDate?` hasta ${formatDate(c.endDate)}`:''} · {c.status}</option>)}
+      </select></label>
       <label>Período<input name="period" type="month" required/></label>
-      <label>Monto líquido<input name="netAmount" type="number" min="0.01" step="0.01" required/></label>
+      <label>Monto líquido<div className="money-input"><span>$</span><input inputMode="numeric" autoComplete="off" placeholder="0" required value={netAmount?Number(netAmount).toLocaleString('es-CL'):''} onChange={e=>changeNetAmount(e.target.value)}/></div><input type="hidden" name="netAmount" value={netAmount}/></label>
       <label>Fecha programada de pago<input name="scheduledPaymentDate" type="date" required/></label>
       {createError&&<p role="alert" className="alert alert-error">{createError}</p>}
       <button className="primary-button" disabled={busy}>{busy?'Guardando…':'Crear liquidación'}</button>
-      <button className="reject-button" type="button" disabled={busy} onClick={()=>createDialog.current?.close()}>Cancelar</button>
+      <button className="reject-button" type="button" disabled={busy} onClick={()=>{createDialog.current?.close();resetSelection()}}>Cancelar</button>
     </form>
   </dialog>{rows.length?<div className="table-scroll"><table><thead><tr><th>EMPLEADO</th><th>PERÍODO</th><th>MONTO</th><th>FECHA PAGO</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead><tbody>{rows.map(row=><tr key={row.id}><td>{employees.find(e=>e.id===row.employeeId)?.name??`Empleado #${row.employeeId}`}</td><td>{row.period}</td><td>${row.netAmount.toLocaleString('es-CL')}</td><td>{formatDate(row.scheduledPaymentDate)}</td><td><StatusBadge status={row.approvalStatus}/></td><td>{row.approvalStatus==='Pendiente'?<div className="row-actions"><button className="approve-button" disabled={busy} onClick={()=>void decide(row.id,'Aprobada')}>Aprobar</button><button className="reject-button" disabled={busy} onClick={()=>void decide(row.id,'Rechazada')}>Rechazar</button></div>:'—'}</td></tr>)}</tbody></table></div>:<EmptyState title="Sin liquidaciones" text="Las solicitudes creadas aparecerán aquí."/>}</div>
 }
@@ -373,16 +389,26 @@ function AccountField({ label, value }: { label: string; value: string }) {
   return <div className="account-field"><span>{label}</span><b>{value}</b></div>
 }
 
-function TerminationView({ token, employees }: { token:string; employees:Employee[] }) {
+function TerminationView({ token, employees, contracts }: { token:string; employees:Employee[]; contracts:EmploymentContract[] }) {
   const [rows, setRows] = useState<TerminationProcess[]>([])
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [createError, setCreateError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [employeeId, setEmployeeId] = useState('')
+  const [contractId, setContractId] = useState('')
   const createDialog = useRef<HTMLDialogElement>(null)
+  const employeeContracts = contracts.filter(c => String(c.employeeId) === employeeId)
   const load = useCallback(() => getTerminations(token).then(setRows).catch(e => setError(e instanceof Error ? e.message : 'No se pudieron cargar las desvinculaciones')), [token])
   useEffect(() => { void load() }, [load])
+  const resetSelection = () => { setEmployeeId(''); setContractId('') }
   const openCreate = () => { setCreateError(''); createDialog.current?.showModal() }
+  const selectEmployee = (id: string) => {
+    setEmployeeId(id)
+    // Preselecciona el contrato vigente de la persona, si tiene uno.
+    const active = contracts.find(c => String(c.employeeId) === id && c.status === 'Vigente')
+    setContractId(active ? String(active.id) : '')
+  }
   const submit = async (event:FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const form = event.currentTarget
@@ -390,7 +416,7 @@ function TerminationView({ token, employees }: { token:string; employees:Employe
     setSaving(true); setCreateError(''); setNotice('')
     try {
       await createTermination(token, { employeeId:Number(data.get('employeeId')), contractId:data.get('contractId') ? Number(data.get('contractId')) : undefined, reason:data.get('reason'), effectiveDate:data.get('effectiveDate'), notes:data.get('notes') || undefined })
-      form.reset(); createDialog.current?.close(); setNotice('Proceso de desvinculación registrado.'); await load()
+      form.reset(); resetSelection(); createDialog.current?.close(); setNotice('Proceso de desvinculación registrado.'); await load()
     } catch (e) {
       setCreateError(e instanceof Error ? e.message : 'No se pudo registrar el proceso')
     } finally {
@@ -403,14 +429,17 @@ function TerminationView({ token, employees }: { token:string; employees:Employe
     <dialog ref={createDialog} className="vacation-dialog" aria-labelledby="termination-create-title">
       <form className="people-form" onSubmit={event => void submit(event)}>
         <h2 id="termination-create-title">Registrar proceso de desvinculación</h2>
-        <label>Empleado<select name="employeeId" required defaultValue=""><option value="" disabled>Selecciona una persona</option>{employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
-        <label>Contrato (opcional)<input name="contractId" type="number" min="1" placeholder="ID de contrato" /></label>
+        <label>Empleado<select name="employeeId" required value={employeeId} onChange={e => selectEmployee(e.target.value)}><option value="" disabled>Selecciona una persona</option>{employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
+        <label>Contrato<select name="contractId" value={contractId} onChange={e => setContractId(e.target.value)} disabled={!employeeId}>
+          <option value="">{!employeeId ? 'Primero selecciona una persona' : employeeContracts.length ? 'Sin contrato asociado' : 'La persona no tiene contratos registrados'}</option>
+          {employeeContracts.map(c => <option key={c.id} value={c.id}>Contrato #{c.id} · {c.type} · desde {formatDate(c.startDate)}{c.endDate ? ` hasta ${formatDate(c.endDate)}` : ''} · {c.status}</option>)}
+        </select></label>
         <label>Motivo<select name="reason" required defaultValue=""><option value="" disabled>Selecciona motivo</option><option>Renuncia</option><option>Término de contrato</option><option>Necesidades de la empresa</option><option>Mutuo acuerdo</option><option>Otro</option></select></label>
         <label>Fecha efectiva<input name="effectiveDate" type="date" required /></label>
         <label>Observaciones<input name="notes" maxLength={1000} /></label>
         {createError && <p role="alert" className="alert alert-error">{createError}</p>}
         <button className="primary-button" disabled={saving}>{saving ? 'Guardando…' : 'Guardar proceso'}</button>
-        <button className="reject-button" type="button" disabled={saving} onClick={() => createDialog.current?.close()}>Cancelar</button>
+        <button className="reject-button" type="button" disabled={saving} onClick={() => { createDialog.current?.close(); resetSelection() }}>Cancelar</button>
       </form>
     </dialog>
     {rows.length ? <div className="table-scroll"><table><thead><tr><th>EMPLEADO</th><th>MOTIVO</th><th>FECHA EFECTIVA</th><th>ESTADO</th><th>OBSERVACIONES</th></tr></thead><tbody>{rows.map(row => <tr key={row.id}><td>{row.employeeName}</td><td>{row.reason}</td><td>{formatDate(row.effectiveDate)}</td><td><StatusBadge status={row.status} /></td><td>{row.notes ?? '—'}</td></tr>)}</tbody></table></div> : <EmptyState title="Aún no hay desvinculaciones registradas" text="Los procesos guardados aparecerán en esta lista." />}

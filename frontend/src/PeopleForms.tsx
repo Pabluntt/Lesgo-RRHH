@@ -27,7 +27,7 @@ function useSubmit(token: string, path: string, onSaved: () => Promise<void>, cr
 
 export function EmployeeForm({ token, onSaved }: Props) {
   const state = useSubmit(token, '/hr/employees', onSaved, body => createEmployee(token, body))
-  return <form className="people-form data-card" onSubmit={event => state.submit(event)}>
+  return <form className="people-form data-card centered-form"onSubmit={event => state.submit(event)}>
     <h2>Registrar empleado</h2>
     <p>Registra los datos de la persona. La cuenta de acceso se puede crear después, por separado.</p>
     <div className="form-fields-grid">
@@ -74,7 +74,8 @@ export function ContractForm({ token, employees, onSaved }: Props & { employees:
   useEffect(()=>{getJobCatalog(token).then(setCatalog).catch(()=>setCatalog([]))},[token])
   const modules=[...new Map(catalog.map(item=>[item.moduleCode,item.department])).entries()]
   const visibleCatalog=moduleFilter==='Todos'?catalog:catalog.filter(item=>item.moduleCode===moduleFilter)
-  return <form className="people-form data-card" onSubmit={event => state.submit(event,{...Object.fromEntries(new FormData(event.currentTarget)),cargoIds,salary:Number(new FormData(event.currentTarget).get('salary'))})}>
+  const availableCatalog=visibleCatalog.filter(item=>!cargoIds.includes(item.id))
+  return <form className="people-form data-card centered-form" onReset={()=>setCargoIds([])} onSubmit={event => state.submit(event,{...Object.fromEntries(new FormData(event.currentTarget)),cargoIds,salary:Number(new FormData(event.currentTarget).get('salary'))})}>
     <h2>Registrar contrato</h2>
     <p>Asocia las condiciones laborales a un empleado registrado.</p>
     <label>Empleado<select name="employeeId" required defaultValue=""><option value="" disabled>Selecciona un empleado</option>{employees.map(employee => <option value={employee.id} key={employee.id}>{employee.name} · {employee.rut}</option>)}</select></label>
@@ -85,11 +86,25 @@ export function ContractForm({ token, employees, onSaved }: Props & { employees:
       <label>Jornada<input name="schedule" maxLength={100} placeholder="Ej.: 44 horas semanales" /></label>
       <label>Período de pago<select name="payPeriod" defaultValue=""><option value="">Selecciona</option><option>Mensual</option><option>Quincenal</option><option>Semanal</option></select></label>
     </div>
-    <div className="contract-role-picker"><div className="data-card-heading"><div><h3>Cargos del contrato</h3><p>Los cargos existentes se obtienen desde departamento → cargo y se vinculan mediante contrato_cargo.</p></div></div>
-      <label>Filtrar por módulo<select value={moduleFilter} onChange={event=>setModuleFilter(event.target.value)}><option>Todos</option>{modules.map(([code,name])=><option value={code} key={code}>{name}</option>)}</select></label>
-      {visibleCatalog.map(cargo=><label className="cargo-select" key={cargo.id}><input type="checkbox" checked={cargoIds.includes(cargo.id)} onChange={event=>setCargoIds(current=>event.target.checked?[...current,cargo.id]:current.filter(id=>id!==cargo.id))}/><b>{cargo.name}</b><span>{cargo.department}</span></label>)}
-      <p className="catalog-message">El esquema actual guarda el sueldo total en contrato.sueldo_base; no define tarifas por cargo ni actividades remuneradas.</p>
-    </div>
+    <div className="contract-role-picker"><div className="data-card-heading"><div><h3>Cargos del contrato</h3><p>Selecciona uno o más cargos para este contrato.</p></div></div>
+      <label className="cargo-filter"><span>⚲ Filtrar opciones por módulo</span><select value={moduleFilter} onChange={event=>setModuleFilter(event.target.value)}><option value="Todos">Todos los módulos</option>{modules.map(([code,name])=><option value={code} key={code}>{name}</option>)}</select></label>
+      <p className="cargo-list-title">Cargos asignados</p>
+      {/* Un desplegable por cargo elegido (se puede cambiar o quitar) y uno vacío al final para agregar otro. */}
+      {cargoIds.map((id,index)=>{
+        const current=catalog.find(item=>item.id===id)
+        const options=[...(current?[current]:[]),...availableCatalog]
+        return <div className="cargo-row" key={id}>
+          <select aria-label={`Cargo ${index+1}`} value={id} onChange={event=>{const next=Number(event.target.value);setCargoIds(list=>list.map(item=>item===id?next:item))}}>
+            {!current&&<option value={id}>Cargo #{id}</option>}
+            {options.map(cargo=><option key={cargo.id} value={cargo.id}>{cargo.name} · {cargo.department}</option>)}
+          </select>
+          <button type="button" className="cargo-remove" aria-label={`Quitar ${current?.name??'cargo'}`} onClick={()=>setCargoIds(list=>list.filter(item=>item!==id))}><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/></svg></button>
+        </div>
+      })}
+      <select aria-label="Agregar cargo" value="" onChange={event=>{const id=Number(event.target.value);if(id)setCargoIds(list=>list.includes(id)?list:[...list,id])}} disabled={!availableCatalog.length}>
+        <option value="">{!availableCatalog.length?'No quedan cargos por agregar':cargoIds.length?'＋ Agregar otro cargo':'Selecciona un cargo'}</option>
+        {availableCatalog.map(cargo=><option key={cargo.id} value={cargo.id}>{cargo.name} · {cargo.department}</option>)}
+      </select>    </div>
     <label>Sueldo mensual acordado<input name="salary" type="number" min="1" step="1" required/></label>
     <FormStatus {...state} />
     <button className="primary-button" disabled={state.busy || employees.length === 0 || cargoIds.length===0}>Registrar contrato</button>
