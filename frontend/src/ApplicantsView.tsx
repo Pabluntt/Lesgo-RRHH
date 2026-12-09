@@ -1,4 +1,4 @@
-import { FormEvent, Fragment, useEffect, useMemo, useState } from 'react'
+import { FormEvent, Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Applicant, createApplicant, getApplicants, getInterviewers, Interviewer, scheduleApplicantInterview, updateApplicantStatus } from './api'
 
 const applicantStates: Applicant['status'][] = ['Recibido', 'En revisión', 'Entrevista', 'Seleccionado', 'Rechazado']
@@ -26,7 +26,8 @@ export default function ApplicantsView({ token }: { token: string }) {
   const [positionFilter, setPositionFilter] = useState('Todos')
   const [interviewingId, setInterviewingId] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
-  const [showCreate, setShowCreate] = useState(false)
+  const createDialog = useRef<HTMLDialogElement>(null)
+  const [createError, setCreateError] = useState('')
 
   async function loadApplicants() {
     setLoading(true)
@@ -75,10 +76,15 @@ export default function ApplicantsView({ token }: { token: string }) {
   }
 
   async function saveApplicant(event:FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const form=event.currentTarget; setSaving(true); setError('')
-    try { await createApplicant(token,Object.fromEntries(new FormData(form))); await loadApplicants(); form.reset(); setShowCreate(false); setNotice('Postulante registrado.') }
-    catch(e) { setError(e instanceof Error ? e.message : 'No se pudo guardar el postulante') }
+    event.preventDefault(); const form=event.currentTarget; setSaving(true); setCreateError('')
+    try { await createApplicant(token,Object.fromEntries(new FormData(form))); await loadApplicants(); form.reset(); createDialog.current?.close(); setNotice('Postulante registrado.') }
+    catch(e) { setCreateError(e instanceof Error ? e.message : 'No se pudo guardar el postulante') }
     finally { setSaving(false) }
+  }
+
+  function openCreate() {
+    setCreateError('')
+    createDialog.current?.showModal()
   }
 
   async function changeStatus(id:number,status:Applicant['status']) {
@@ -91,8 +97,21 @@ export default function ApplicantsView({ token }: { token: string }) {
   return <section className="applicants-page">
     <div className="applicants-summary"><div><b>{applicants.length}</b><span>postulantes</span></div><div><b>{applicants.filter(item => item.status === 'Entrevista').length}</b><span>en entrevista</span></div><div><b>{applicants.filter(item => item.status === 'Recibido' || item.status === 'En revisión').length}</b><span>por revisar</span></div></div>
     <div className="data-card applicants-card">
-      <div className="data-card-heading"><div><h2>Postulantes</h2><p>Revisa perfiles y coordina las entrevistas del proceso.</p></div><div><button className="primary-button" onClick={() => setShowCreate(!showCreate)}>＋ Registrar postulante</button> <button className="secondary-button" onClick={() => void loadApplicants()} disabled={loading}>↻ Actualizar</button></div></div>
-      {showCreate && <form className="interview-form" onSubmit={event=>void saveApplicant(event)}><strong>Nuevo postulante</strong><label>Nombre<input name="name" required maxLength={100}/></label><label>Apellido<input name="surname" required maxLength={100}/></label><label>Correo<input name="email" type="email" required maxLength={150}/></label><label>Teléfono<input name="phone" maxLength={30}/></label><label>Cargo al que postula<input name="position" required maxLength={120}/></label><label className="interview-notes">Observaciones<input name="notes" maxLength={1000}/></label><button className="primary-button" disabled={saving}>Guardar postulante</button></form>}
+      <div className="data-card-heading"><div><h2>Postulantes</h2><p>Revisa perfiles y coordina las entrevistas del proceso.</p></div><div><button className="primary-button" onClick={openCreate}>＋ Registrar postulante</button> <button className="secondary-button" onClick={() => void loadApplicants()} disabled={loading}>↻ Actualizar</button></div></div>
+      <dialog ref={createDialog} className="vacation-dialog" aria-labelledby="applicant-create-title">
+        <form className="people-form" onSubmit={event => void saveApplicant(event)}>
+          <h2 id="applicant-create-title">Nuevo postulante</h2>
+          <label>Nombre<input name="name" required maxLength={100} /></label>
+          <label>Apellido<input name="surname" required maxLength={100} /></label>
+          <label>Correo<input name="email" type="email" required maxLength={150} /></label>
+          <label>Teléfono<input name="phone" maxLength={30} /></label>
+          <label>Cargo al que postula<input name="position" required maxLength={120} /></label>
+          <label>Observaciones<input name="notes" maxLength={1000} /></label>
+          {createError && <p role="alert" className="alert alert-error">{createError}</p>}
+          <button className="primary-button" disabled={saving}>{saving ? 'Guardando…' : 'Guardar postulante'}</button>
+          <button className="reject-button" type="button" disabled={saving} onClick={() => createDialog.current?.close()}>Cancelar</button>
+        </form>
+      </dialog>
       <div className="applicant-filters">
         <label>Buscar<input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Nombre o correo" /></label>
         <label>Estado<select value={stateFilter} onChange={event => setStateFilter(event.target.value)}><option>Todos</option>{applicantStates.map(state => <option key={state}>{state}</option>)}</select></label>
