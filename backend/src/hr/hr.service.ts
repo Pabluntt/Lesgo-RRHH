@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
-import { businessDays, date, email, managerRoles, rut, text } from './validation'
+import { businessDays, date, email, hasAnyRole, managerRoles, readerRoles, rut, staffRoles, text } from './validation'
 import { AuthenticatedUser } from '../auth/auth.types'
 import { AbsenceRequest, Applicant, ApplicantInterview, AuditLog, Employee, EmploymentContract, JobCatalogItem, PayrollRequest, TerminationProcess } from './hr.types'
 import { HrRepository } from './hr.repository'
@@ -65,7 +65,9 @@ export class HrService {
     const roles = await this.repository.roles()
     if (user.source === 'db') return this.getDatabaseDashboard(user, roles)
     this.finalizeExpiredContracts()
-    const storedEmployees = managerRoles.includes(user.role) ? await this.repository.employees() : []
+    const staff = hasAnyRole(user, staffRoles)
+    const reader = hasAnyRole(user, readerRoles)
+    const storedEmployees = reader ? await this.repository.employees() : []
     const baseEmployees = storedEmployees.length ? storedEmployees : this.employees
     const employees = baseEmployees.map((employee) => {
       const approvedAbsence = this.requests.some((request) =>
@@ -76,13 +78,13 @@ export class HrService {
       )
       return approvedAbsence ? { ...employee, status: 'Ausente' as const } : employee
     })
-    const manager = managerRoles.some(role=>role===user.role||user.roles?.includes(role))
-    const storedContracts = manager ? await this.repository.contracts() : []
+    const manager = hasAnyRole(user, managerRoles)
+    const storedContracts = reader ? await this.repository.contracts() : []
     return {
       roles,
-      employees: (manager ? employees : employees.filter(item => item.id === user.employeeId)).map(item => ({ ...item, vacationDays: this.availableDays(item.id) })),
-      requests: manager ? this.requests : this.requests.filter(item => item.employeeId === user.employeeId),
-      contracts: manager ? (storedContracts.length ? storedContracts : this.contracts) : this.contracts.filter(item => item.employeeId === user.employeeId),
+      employees: (reader ? employees : employees.filter(item => item.id === user.employeeId)).map(item => ({ ...item, vacationDays: this.availableDays(item.id) })),
+      requests: staff ? this.requests : this.requests.filter(item => item.employeeId === user.employeeId),
+      contracts: reader ? (storedContracts.length ? storedContracts : this.contracts) : this.contracts.filter(item => item.employeeId === user.employeeId),
       logs: manager ? this.logs : this.logs.filter(item => item.userId === user.id),
       account: {
         ...user,
@@ -92,7 +94,7 @@ export class HrService {
   }
 
   async getApplicants(user: AuthenticatedUser): Promise<Applicant[]> {
-    await this.requireManager(user)
+    await this.requireStaff(user)
     return this.repository.applicants()
   }
 
@@ -102,7 +104,7 @@ export class HrService {
   }
 
   async createApplicant(body: {name:string;surname:string;email:string;phone?:string;position:string;notes?:string}, user:AuthenticatedUser) {
-    await this.requireManager(user)
+    await this.requireStaff(user)
     const data = { name:text(body.name,'Nombre',100), surname:text(body.surname,'Apellido',100), email:email(body.email),
       phone:body.phone ? text(body.phone,'Teléfono',30) : undefined, position:text(body.position,'Cargo',120), notes:body.notes ? text(body.notes,'Observaciones',1000) : undefined }
     const id = await this.repository.createApplicant(data,user.source === 'db' ? user.employeeId : null)
@@ -124,7 +126,7 @@ export class HrService {
   }
 
   async updateApplicantStatus(id:number, status:Applicant['status'], user:AuthenticatedUser) {
-    await this.requireManager(user)
+    await this.requireStaff(user)
     if (!['Recibido','En revisión','Entrevista','Seleccionado','Rechazado'].includes(status)) throw new BadRequestException('Estado de postulante inválido')
     const applicant = await this.repository.updateApplicantStatus(id,status,user.source === 'db' ? user.employeeId : null)
     this.addLog(user,'Actualizó postulante',`Postulante #${id}: ${status}`)
@@ -132,12 +134,12 @@ export class HrService {
   }
 
   async getInterviewers(user: AuthenticatedUser) {
-    await this.requireManager(user)
+    await this.requireStaff(user)
     return this.repository.interviewers()
   }
 
   async createApplicantInterview(id: number, body: { scheduledAt: string; type: ApplicantInterview['type']; interviewerId: number; modality: ApplicantInterview['modality']; notes?: string }, user: AuthenticatedUser) {
-    await this.requireManager(user)
+    await this.requireStaff(user)
     if (typeof body.scheduledAt !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(body.scheduledAt) || !Number.isFinite(Date.parse(body.scheduledAt))) {
       throw new BadRequestException('Indica una fecha y hora válidas para la entrevista')
     }
@@ -159,23 +161,24 @@ export class HrService {
   // Usuarios reales ven únicamente información persistida en la base de datos.
   private async getDatabaseDashboard(user: AuthenticatedUser, roles: string[]) {
     const [self, ownRequests, logs] = await Promise.all([this.repository.employee(user.employeeId), this.repository.requests(user.employeeId), this.repository.recentAudit(user.employeeId)])
-    const manager = managerRoles.some(role=>role===user.role||user.roles?.includes(role))
+    const staff = hasAnyRole(user, staffRoles)
+    const reader = hasAnyRole(user, readerRoles)
     let storedEmployees: Employee[] = []
     let storedContracts: EmploymentContract[] = []
-    if (manager) [storedEmployees, storedContracts] = await Promise.all([this.repository.employees(), this.repository.contracts()])
+    if (reader) [storedEmployees, storedContracts] = await Promise.all([this.repository.employees(), this.repository.contracts()])
     const selfList = self ? [self] : []
     return {
       roles,
-      employees: manager ? storedEmployees : selfList,
-      requests: manager ? await this.repository.allRequests() : ownRequests,
-      contracts: manager ? storedContracts : [],
+      employees: reader ? storedEmployees : selfList,
+      requests: staff ? await this.repository.allRequests() : ownRequests,
+      contracts: reader ? storedContracts : [],
       logs,
       account: { ...user, employee: self },
     }
   }
 
   async createEmployee(body: { email: string; name: string; surname: string; rut: string; phone?: string; address?: string; birthDate?: string; hireDate: string }, user: AuthenticatedUser) {
-    await this.requireManager(user)
+    await this.requireStaff(user)
     const data = {
       email: email(body.email), name: text(body.name, 'Nombre'), surname: text(body.surname, 'Apellido'),
       rut: rut(body.rut), phone: body.phone ? text(body.phone, 'Teléfono', 30) : undefined,
@@ -266,17 +269,20 @@ export class HrService {
   }
 
   async decideRequest(id: number, decision: 'Aprobada' | 'Rechazada', user: AuthenticatedUser, reason?: string) {
-    await this.requireManager(user)
+    await this.requireStaff(user)
     if (decision !== 'Aprobada' && decision !== 'Rechazada') {
       throw new BadRequestException('La decisión debe ser Aprobada o Rechazada')
     }
+    // Un analista no puede resolver sus propias solicitudes; las jefaturas mantienen el comportamiento actual.
+    const blockedEmployeeId = hasAnyRole(user, managerRoles) ? null : user.employeeId
     if (user.source === 'db') {
-      const request = await this.repository.decideRequest(id, decision === 'Aprobada' ? 'aprobada' : 'rechazada', user.employeeId, reason)
+      const request = await this.repository.decideRequest(id, decision === 'Aprobada' ? 'aprobada' : 'rechazada', user.employeeId, reason, blockedEmployeeId)
       this.addLog(user, `${decision} solicitud`, `Solicitud ${request.type} #${id}`)
       return request
     }
     const request = this.requests.find((item) => item.id === id)
     if (!request) throw new NotFoundException('No se encontró la solicitud')
+    if (request.employeeId === blockedEmployeeId) throw new ForbiddenException('No puedes resolver tus propias solicitudes')
     if (request.status !== 'Pendiente') throw new BadRequestException('La solicitud ya fue resuelta')
     request.status = decision
     this.addLog(user, `${decision} solicitud`, `Solicitud ${request.type} #${id}${reason ? `: ${reason}` : ''}`)
@@ -364,7 +370,12 @@ export class HrService {
   }
 
   async requireManager(user: AuthenticatedUser) {
-    if (!managerRoles.some(role=>role===user.role||user.roles?.includes(role))) throw new ForbiddenException('Se requiere rol Administrador o Jefe RRHH')
+    if (!hasAnyRole(user, managerRoles)) throw new ForbiddenException('Se requiere rol Administrador o Jefe RRHH')
+    await this.requireProfile(user)
+  }
+
+  async requireStaff(user: AuthenticatedUser) {
+    if (!hasAnyRole(user, staffRoles)) throw new ForbiddenException('Se requiere un rol de RRHH (Administrador, Jefe RRHH o Analista RRHH)')
     await this.requireProfile(user)
   }
 

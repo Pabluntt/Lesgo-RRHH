@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common'
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { PoolClient } from 'pg'
 import { DatabaseService } from '../db/database.service'
 import { AbsenceRequest, Applicant, ApplicantInterview, AuditLog, Employee, EmploymentContract, JobCatalogItem, ManagedUser, ModuleUser, Payroll, PayrollRequest, TerminationProcess } from './hr.types'
@@ -332,8 +332,13 @@ export class HrRepository {
     return rows.map(toRequest)
   }
 
-  async decideRequest(id: number, status: 'aprobada' | 'rechazada', actorId: number | null, reason?: string) {
+  async decideRequest(id: number, status: 'aprobada' | 'rechazada', actorId: number | null, reason?: string, blockedEmployeeId: number | null = null) {
     return this.db.transaction(async client => {
+      if (blockedEmployeeId !== null) {
+        const [owner] = (await client.query<{ id_empleado: number }>('SELECT id_empleado FROM rrhh.solicitud_ausencia WHERE id_solicitud = $1 FOR UPDATE', [id])).rows
+        if (!owner) throw new NotFoundException('No se encontró la solicitud')
+        if (owner.id_empleado === blockedEmployeeId) throw new ForbiddenException('No puedes resolver tus propias solicitudes')
+      }
       const [row] = (await client.query<RequestRow>(
         `UPDATE rrhh.solicitud_ausencia SET estado = $2, decision_aplicada_por = $3,
            fecha_decision = NOW(), motivo_rechazo = CASE WHEN $2 = 'rechazada' THEN $4 ELSE NULL END

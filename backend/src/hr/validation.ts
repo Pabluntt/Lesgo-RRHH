@@ -1,6 +1,17 @@
 import { BadRequestException } from '@nestjs/common'
 
 export const managerRoles = ['Administrador', 'Jefe RRHH']
+// Personal de RRHH con acceso operativo: ve la plantilla, contratos (solo lectura) y solicitudes,
+// registra empleados, gestiona postulantes y resuelve licencias/vacaciones. No administra contratos,
+// desvinculaciones, liquidaciones ni usuarios (eso sigue siendo solo managerRoles).
+export const staffRoles = [...managerRoles, 'Analista RRHH', 'Analista de RRHH']
+// Consulta: además del personal de RRHH, el Asistente RRHH ve toda la plantilla y los contratos (solo lectura).
+// No ve solicitudes de otros (licencias médicas = datos sensibles) ni postulantes.
+export const readerRoles = [...staffRoles, 'Asistente RRHH', 'Asistente de RRHH']
+
+export function hasAnyRole(user: { role: string; roles?: string[] }, allowed: string[]) {
+  return allowed.some(role => role === user.role || user.roles?.includes(role))
+}
 
 // Saldo inicial de demostración: sin devengo ni reinicio anual.
 export const initialVacationDays = 15
