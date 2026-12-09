@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { UserForm, EmployeeForm, ContractForm, ProfileForm, VacationForm } from './PeopleForms'
+import { UserForm, EmployeeForm, ContractForm, ProfileForm, VacationForm, LeaveForm } from './PeopleForms'
 import UserManagement from './UserManagement'
 import ApplicantsView from './ApplicantsView'
 import Pagination, { paginate } from './Pagination'
@@ -23,7 +23,7 @@ import {
   getPayrolls, createPayroll, decidePayroll, PayrollRequest,
 } from './api'
 
-type Section = 'Plantilla' | 'Postulantes' | 'Licencias' | 'Vacaciones' | 'Mis vacaciones' | 'Mi Cuenta' | 'Contratos' | 'Desvinculaciones' | 'Liquidaciones' | 'Usuarios y roles' | 'Crear empleado' | 'Crear contrato'
+type Section = 'Plantilla' | 'Postulantes' | 'Licencias' | 'Vacaciones' | 'Mis vacaciones' | 'Mis licencias' | 'Mi Cuenta' | 'Contratos' | 'Desvinculaciones' | 'Liquidaciones' | 'Usuarios y roles' | 'Crear empleado' | 'Crear contrato'
 
 const modules = [
   { id: 'compras', name: 'Compras', description: 'Gestiona órdenes y proveedores.', icon: '▤', color: 'coral' },
@@ -92,6 +92,7 @@ const navItems: { name: Section; icon: string; group: string }[] = [
   { name: 'Desvinculaciones', icon: '↗', group: 'GESTIÓN' },
   { name: 'Liquidaciones', icon: '$', group: 'GESTIÓN' },
   { name: 'Mis vacaciones', icon: '☼', group: 'MI ESPACIO' },
+  { name: 'Mis licencias', icon: '✚', group: 'MI ESPACIO' },
   { name: 'Mi Cuenta', icon: '○', group: 'CUENTA' },
   { name: 'Usuarios y roles', icon: '♙', group: 'CUENTA' },
 ]
@@ -219,6 +220,7 @@ function App() {
           {section === 'Licencias' && (manager ? <RequestsView kind="Licencia médica" requests={dashboard.requests} employees={dashboard.employees} busy={busy || !manager} onDecision={(id, decision) => runAction(() => decideRequest(token, id, decision), `Solicitud ${decision.toLowerCase()}.`)} /> : <AbsenceRequestForm token={token} onSubmit={body=>runAction(()=>createAbsence(token,body),'Solicitud enviada a RRHH.')} />)}
           {section === 'Vacaciones' && <RequestsView kind="Vacaciones" requests={dashboard.requests} employees={dashboard.employees} busy={busy || !manager} onDecision={(id, decision) => runAction(() => decideRequest(token, id, decision), `Solicitud ${decision.toLowerCase()}.`)} />}
           {section === 'Mis vacaciones' && <MyVacationsView token={token} employee={self} requests={dashboard.requests} onSaved={() => refresh(token)} />}
+          {section === 'Mis licencias' && <MyLeavesView token={token} employee={self} requests={dashboard.requests} onSaved={() => refresh(token)} />}
           {section === 'Contratos' && <ContractsView contracts={dashboard.contracts} employees={dashboard.employees} busy={busy || !manager} onRenew={(id) => runAction(() => renewContract(token, id), 'Contrato renovado por un año.')} onTerminate={(id) => runAction(() => terminateContract(token, id), 'Contrato terminado anticipadamente.')} />}
           {section === 'Mi Cuenta' && <AccountView account={dashboard.account} logs={dashboard.logs} />}
           {section === 'Desvinculaciones' && manager && <TerminationView token={token} employees={dashboard.employees} contracts={dashboard.contracts} />}
@@ -256,6 +258,7 @@ function sectionDescription(section: Section) {
     Licencias: 'Gestiona las licencias médicas y permisos del equipo.',
     Vacaciones: 'Revisa y administra las solicitudes de vacaciones.',
     'Mis vacaciones': 'Consulta tu saldo y solicita tus días de vacaciones.',
+    'Mis licencias': 'Solicita licencias médicas y permisos, y revisa su estado.',
     'Mi Cuenta': 'Consulta la información de tu cuenta y perfil.',
     Contratos: 'Administra vigencias, renovaciones y alertas contractuales.',
     Desvinculaciones: 'Registro de procesos de salida y finiquitos.',
@@ -377,6 +380,17 @@ function MyVacationsView({ token, employee, requests, onSaved }: { token: string
   return <>
     <div className="stats-grid"><StatCard label="Saldo disponible" value={employee.vacationDays ?? 0} detail="Días hábiles" icon="☼" tone="purple" /><StatCard label="En revisión" value={sumDays('Pendiente')} detail="Días pendientes de aprobación" icon="◷" tone="orange" /><StatCard label="Aprobados" value={sumDays('Aprobada')} detail="Días hábiles" icon="✓" tone="green" /><StatCard label="Solicitudes" value={own.length} detail="Total realizadas" icon="▤" tone="blue" /></div>
     <div className="data-card"><div className="data-card-heading"><div><h2>Mis solicitudes de vacaciones</h2><p>RRHH revisará cada solicitud y te notificará su resolución.</p></div><VacationForm token={token} employee={employee} onSaved={onSaved} /></div>{own.length ? <><div className="table-scroll"><table><thead><tr><th>PERÍODO</th><th>DÍAS</th><th>MOTIVO</th><th>ESTADO</th></tr></thead><tbody>{paginate(own, page).pageItems.map((item) => <tr key={item.id}><td>{formatDate(item.startDate)}<small className="table-secondary">hasta {formatDate(item.endDate)}</small></td><td>{item.days} días</td><td>{item.reason}</td><td><StatusBadge status={item.status} /></td></tr>)}</tbody></table></div><Pagination total={own.length} page={page} onChange={setPage} /></> : <EmptyState title="Aún no has solicitado vacaciones" text="Tus solicitudes y su estado aparecerán aquí." />}</div>
+  </>
+}
+
+function MyLeavesView({ token, employee, requests, onSaved }: { token: string; employee?: Employee; requests: AbsenceRequest[]; onSaved: () => Promise<void> }) {
+  const [page, setPage] = useState(1) // antes del return temprano: los hooks no pueden ser condicionales
+  if (!employee) return <div className="data-card"><EmptyState title="Sin empleado asociado" text="Tu cuenta no está vinculada a un empleado, por lo que no puedes solicitar licencias." /></div>
+  const own = requests.filter((request) => request.employeeId === employee.id && request.type !== 'Vacaciones')
+  const count = (status: AbsenceRequest['status']) => own.filter((request) => request.status === status).length
+  return <>
+    <div className="stats-grid"><StatCard label="En revisión" value={count('Pendiente')} detail="Solicitudes pendientes" icon="◷" tone="orange" /><StatCard label="Aprobadas" value={count('Aprobada')} detail="Solicitudes aprobadas" icon="✓" tone="green" /><StatCard label="Rechazadas" value={count('Rechazada')} detail="Solicitudes rechazadas" icon="✕" tone="purple" /><StatCard label="Solicitudes" value={own.length} detail="Total realizadas" icon="▤" tone="blue" /></div>
+    <div className="data-card"><div className="data-card-heading"><div><h2>Mis licencias y permisos</h2><p>RRHH revisará cada solicitud y te notificará su resolución.</p></div><LeaveForm token={token} onSaved={onSaved} /></div>{own.length ? <><div className="table-scroll"><table><thead><tr><th>TIPO</th><th>PERÍODO</th><th>DÍAS</th><th>MOTIVO</th><th>ESTADO</th></tr></thead><tbody>{paginate(own, page).pageItems.map((item) => <tr key={item.id}><td>{item.type}</td><td>{formatDate(item.startDate)}<small className="table-secondary">hasta {formatDate(item.endDate)}</small></td><td>{item.days} días</td><td>{item.reason}</td><td><StatusBadge status={item.status} /></td></tr>)}</tbody></table></div><Pagination total={own.length} page={page} onChange={setPage} /></> : <EmptyState title="Aún no has solicitado licencias" text="Tus solicitudes de licencias y permisos, y su estado, aparecerán aquí." />}</div>
   </>
 }
 

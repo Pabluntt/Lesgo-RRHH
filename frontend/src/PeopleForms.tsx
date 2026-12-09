@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from 'react'
-import { Employee, createContract, createEmployee, createUser, getJobCatalog, JobCatalogItem, request } from './api'
+import { Employee, createAbsence, createContract, createEmployee, createUser, getAbsenceTypes, getJobCatalog, JobCatalogItem, request } from './api'
 
 type Props = { token: string; onSaved: () => Promise<void> }
 
@@ -152,6 +152,42 @@ export function VacationForm({ token, employee, onSaved }: Props & { employee: E
         {days > available && <p role="alert">La solicitud supera el saldo disponible.</p>}
         <FormStatus {...state} />
         <button className="primary-button" disabled={state.busy || days < 1 || days > available}>Enviar solicitud</button>
+        <button className="reject-button" type="button" disabled={state.busy} onClick={() => dialog.current?.close()}>Cancelar</button>
+      </form>
+    </dialog>
+  </>
+}
+
+// Licencias y permisos (todo tipo_ausencia salvo Vacaciones). El backend usa el empleado del token.
+export function LeaveForm({ token, onSaved }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [types, setTypes] = useState<{ name: string; requiresDocument: boolean }[]>([])
+  const [typesError, setTypesError] = useState('')
+  const [type, setType] = useState('')
+  const [start, setStart] = useState('')
+  const [end, setEnd] = useState('')
+  const days = daysBetween(start, end)
+  const selected = types.find(item => item.name === type)
+  const reset = () => { setType(''); setStart(''); setEnd('') }
+  const state = useSubmit(token, '/hr/requests', async () => { await onSaved(); dialog.current?.close(); reset() }, body => createAbsence(token, body))
+  useEffect(() => { getAbsenceTypes(token).then(list => setTypes(list.filter(item => item.name !== 'Vacaciones'))).catch(e => setTypesError(e instanceof Error ? e.message : 'No se pudieron cargar los tipos de licencia')) }, [token])
+  return <>
+    <button className="primary-button" onClick={() => dialog.current?.showModal()}>+ Solicitar licencia</button>
+    <dialog ref={dialog} className="vacation-dialog" aria-labelledby="leave-title">
+      <form className="people-form" onSubmit={event => state.submit(event)}>
+        <h2 id="leave-title">Nueva solicitud de licencia o permiso</h2>
+        <p>La solicitud quedará pendiente hasta que RRHH la revise.</p>
+        {typesError && <p role="alert" className="alert alert-error">{typesError}</p>}
+        <label>Tipo<select name="type" required value={type} onChange={event => setType(event.target.value)}><option value="" disabled>Selecciona un tipo</option>{types.map(item => <option key={item.name} value={item.name}>{item.name}</option>)}</select></label>
+        {selected?.requiresDocument && <p className="alert">Este tipo requiere documento de respaldo (por ejemplo, certificado médico). Entrégalo a RRHH para que puedan aprobar la solicitud.</p>}
+        <div className="form-fields-grid">
+          <label>Desde<input name="startDate" type="date" required value={start} onChange={event => setStart(event.target.value)} /></label>
+          <label>Hasta<input name="endDate" type="date" required min={start || undefined} value={end} onChange={event => setEnd(event.target.value)} /></label>
+        </div>
+        <p>Días hábiles: <strong>{days}</strong>. Calendario de prueba: lunes a viernes, sin feriados.</p>
+        <label>Motivo<input name="reason" required maxLength={255} placeholder="Ej.: reposo médico por 3 días" /></label>
+        <FormStatus {...state} />
+        <button className="primary-button" disabled={state.busy || days < 1 || !types.length}>Enviar solicitud</button>
         <button className="reject-button" type="button" disabled={state.busy} onClick={() => dialog.current?.close()}>Cancelar</button>
       </form>
     </dialog>
