@@ -25,7 +25,8 @@ export class AuthService {
   assertModuleAccess(moduleId: string, user: AuthenticatedUser) {
     const roles = Object.prototype.hasOwnProperty.call(MODULE_ROLE_MAP, moduleId) ? MODULE_ROLE_MAP[moduleId] : undefined
     if (!roles) throw new BadRequestException('Módulo inválido')
-    if (user.role !== 'Administrador' && !roles.includes(user.role)) {
+    const assignedRoles=user.roles?.length?user.roles:[user.role]
+    if (!assignedRoles.includes('Administrador') && !roles.some(role=>assignedRoles.includes(role))) {
       throw new ForbiddenException('Tu rol no tiene acceso a este módulo')
     }
     return { moduleId, allowed: true }
@@ -53,13 +54,19 @@ export class AuthService {
     return this.repository.managedUsers()
   }
 
-  async updateManagedUser(employeeId: number, body: { role?: string; status?: string; password?: string }, actor: AuthenticatedUser) {
+  async updateManagedUser(employeeId: number, body: { role?: string; roles?:string[]; status?: string; password?: string }, actor: AuthenticatedUser) {
     await this.hr.requireManager(actor)
     if (!Number.isInteger(employeeId) || employeeId < 1) throw new BadRequestException('Usuario inválido')
-    const changes: { role?: string; status?: 'activo' | 'inactivo' | 'bloqueado'; passwordHash?: string } = {}
+    const changes: { role?: string; roles?:string[]; status?: 'activo' | 'inactivo' | 'bloqueado'; passwordHash?: string } = {}
     if (body.role !== undefined) {
       if (typeof body.role !== 'string' || !body.role.trim()) throw new BadRequestException('Selecciona un rol válido')
       changes.role = text(body.role, 'Rol')
+    }
+    if(body.roles!==undefined){
+      if(!Array.isArray(body.roles)||body.roles.some(role=>typeof role!=='string'||!role.trim())||new Set(body.roles).size!==body.roles.length) throw new BadRequestException('La lista de roles no es válida')
+      const validRoles=await this.repository.roles()
+      if(body.roles.some(role=>!validRoles.includes(role))) throw new BadRequestException('Uno de los roles seleccionados no existe')
+      changes.roles=body.roles.map(role=>text(role,'Rol'))
     }
     if (body.status !== undefined) {
       if (typeof body.status !== 'string' || !['activo', 'inactivo', 'bloqueado'].includes(body.status)) throw new BadRequestException('Estado de usuario inválido')
@@ -73,7 +80,7 @@ export class AuthService {
     }
     if (!Object.keys(changes).length) throw new BadRequestException('No hay cambios para guardar')
     await this.repository.updateManagedUser(employeeId, changes, actor.source === 'db' ? actor.employeeId : null)
-    this.hr.addLog(actor, 'Actualizó usuario', `Empleado #${employeeId}${changes.role ? `, rol ${changes.role}` : ''}${changes.status ? `, estado ${changes.status}` : ''}${changes.passwordHash ? ', contraseña restablecida' : ''}`)
+    this.hr.addLog(actor, 'Actualizó usuario', `Empleado #${employeeId}${changes.roles ? `, roles ${changes.roles.join(', ')||'ninguno'}` : changes.role ? `, rol ${changes.role}` : ''}${changes.status ? `, estado ${changes.status}` : ''}${changes.passwordHash ? ', contraseña restablecida' : ''}`)
     const updated = (await this.repository.managedUsers()).find(user => user.id === employeeId)
     if (!updated) throw new BadRequestException('No se pudo recuperar el usuario actualizado')
     return updated
@@ -107,6 +114,7 @@ export class AuthService {
       sub: user.id,
       username: user.username,
       role: user.role,
+      roles:user.roles??[user.role],
       employeeId: user.employeeId,
       source: user.source,
     })
@@ -119,7 +127,7 @@ export class AuthService {
     if (!account || !(await bcrypt.compare(password, account.passwordHash))) {
       throw new UnauthorizedException('Usuario o contraseña incorrectos')
     }
-    return { id: account.id, username: account.username, role: account.role, employeeId: account.employeeId, source: 'demo' }
+    return { id: account.id, username: account.username, role: account.role, roles:[account.role], employeeId: account.employeeId, source: 'demo' }
   }
 
   private async loginDatabase(email: string, password: string): Promise<AuthenticatedUser> {
@@ -130,7 +138,7 @@ export class AuthService {
     }
     if (account.estado !== 'activo') throw new UnauthorizedException('La cuenta no está activa')
     await this.repository.recordLogin(account.id_empleado, true)
-    return { id: account.id_empleado, username: email, role: account.rol ?? 'Sin rol', employeeId: account.id_empleado, source: 'db' }
+    return { id: account.id_empleado, username: email, role: account.rol ?? 'Sin rol', roles:account.roles, employeeId: account.id_empleado, source: 'db' }
   }
 
   async verifyToken(token: string): Promise<AuthenticatedUser> {
@@ -144,10 +152,10 @@ export class AuthService {
       // Se relee la cuenta para reflejar bloqueos o cambios de rol hechos en la BD.
       const account = await this.repository.findAccount(payload.sub)
       if (!account || account.estado !== 'activo') throw new UnauthorizedException('Sesión inválida o expirada')
-      return { id: payload.sub, username: account.email, role: account.rol ?? 'Sin rol', employeeId: payload.sub, source: 'db' }
+      return { id: payload.sub, username: account.email, role: account.rol ?? 'Sin rol', roles:account.roles, employeeId: payload.sub, source: 'db' }
     }
     const account = demoUsers.find((user) => user.id === payload.sub)
     if (!account) throw new UnauthorizedException('Sesión inválida o expirada')
-    return { id: account.id, username: account.username, role: account.role, employeeId: account.employeeId, source: 'demo' }
+    return { id: account.id, username: account.username, role: account.role, roles:[account.role], employeeId: account.employeeId, source: 'demo' }
   }
 }

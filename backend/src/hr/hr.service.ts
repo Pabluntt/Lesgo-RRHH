@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { businessDays, date, email, managerRoles, rut, text } from './validation'
 import { AuthenticatedUser } from '../auth/auth.types'
-import { AbsenceRequest, Applicant, ApplicantInterview, AuditLog, Employee, EmploymentContract, PayrollRequest } from './hr.types'
+import { AbsenceRequest, Applicant, ApplicantInterview, AuditLog, Employee, EmploymentContract, JobCatalogItem, PayrollRequest, TerminationProcess } from './hr.types'
 import { HrRepository } from './hr.repository'
 
 const today = new Date()
@@ -73,7 +73,7 @@ export class HrService {
       )
       return approvedAbsence ? { ...employee, status: 'Ausente' as const } : employee
     })
-    const manager = managerRoles.includes(user.role)
+    const manager = managerRoles.some(role=>role===user.role||user.roles?.includes(role))
     const storedContracts = manager ? await this.repository.contracts() : []
     return {
       roles,
@@ -91,6 +91,41 @@ export class HrService {
   async getApplicants(user: AuthenticatedUser): Promise<Applicant[]> {
     await this.requireManager(user)
     return this.repository.applicants()
+  }
+
+  async getJobCatalog(module:string|undefined,user:AuthenticatedUser):Promise<JobCatalogItem[]> {
+    await this.requireManager(user)
+    return this.repository.jobCatalog(module)
+  }
+
+  async createApplicant(body: {name:string;surname:string;email:string;phone?:string;position:string;notes?:string}, user:AuthenticatedUser) {
+    await this.requireManager(user)
+    const data = { name:text(body.name,'Nombre',100), surname:text(body.surname,'Apellido',100), email:email(body.email),
+      phone:body.phone ? text(body.phone,'Teléfono',30) : undefined, position:text(body.position,'Cargo',120), notes:body.notes ? text(body.notes,'Observaciones',1000) : undefined }
+    const id = await this.repository.createApplicant(data,user.source === 'db' ? user.employeeId : null)
+    this.addLog(user,'Registró postulante',`Postulante #${id}: ${data.name} ${data.surname}`)
+    return (await this.repository.applicants()).find(item => item.id === id)
+  }
+
+  async submitPublicApplicant(body:unknown) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BadRequestException('El cuerpo de la postulación no es válido')
+    const input = body as Record<string, unknown>
+    const name=text(input.name,'Nombre',100)
+    const surname=text(input.surname,'Apellido',100)
+    const applicantEmail=email(input.email)
+    const position=text(input.position,'Cargo al que postulas',120)
+    const phone=input.phone === undefined || input.phone === null || input.phone === '' ? undefined : text(input.phone,'Teléfono',30)
+    const notes=input.notes === undefined || input.notes === null || input.notes === '' ? undefined : text(input.notes,'Motivación',1000)
+    const id=await this.repository.createApplicant({name,surname,email:applicantEmail,phone,position,notes},null)
+    return {id,status:'Recibido' as const,message:'Postulación recibida correctamente.'}
+  }
+
+  async updateApplicantStatus(id:number, status:Applicant['status'], user:AuthenticatedUser) {
+    await this.requireManager(user)
+    if (!['Recibido','En revisión','Entrevista','Seleccionado','Rechazado'].includes(status)) throw new BadRequestException('Estado de postulante inválido')
+    const applicant = await this.repository.updateApplicantStatus(id,status,user.source === 'db' ? user.employeeId : null)
+    this.addLog(user,'Actualizó postulante',`Postulante #${id}: ${status}`)
+    return applicant
   }
 
   async getInterviewers(user: AuthenticatedUser) {
@@ -113,25 +148,25 @@ export class HrService {
       interviewerId, modality: body.modality,
       notes: body.notes ? text(body.notes, 'Observaciones', 1000) : undefined,
     }
-    const interview = await this.repository.createApplicantInterview(id, data)
+    const interview = await this.repository.createApplicantInterview(id, data, user.source === 'db' ? user.employeeId : null)
     this.addLog(user, 'Agendó entrevista', `Postulante #${id}, fecha ${data.scheduledAt}`)
     return interview
   }
 
-  // Usuario de BD: su empleado y solicitudes vienen de rrhh.*; la vista de equipo sigue mockeada.
+  // Usuarios reales ven únicamente información persistida en la base de datos.
   private async getDatabaseDashboard(user: AuthenticatedUser, roles: string[]) {
-    const [self, ownRequests] = await Promise.all([this.repository.employee(user.employeeId), this.repository.requests(user.employeeId)])
-    const manager = managerRoles.includes(user.role)
+    const [self, ownRequests, logs] = await Promise.all([this.repository.employee(user.employeeId), this.repository.requests(user.employeeId), this.repository.recentAudit(user.employeeId)])
+    const manager = managerRoles.some(role=>role===user.role||user.roles?.includes(role))
     let storedEmployees: Employee[] = []
     let storedContracts: EmploymentContract[] = []
     if (manager) [storedEmployees, storedContracts] = await Promise.all([this.repository.employees(), this.repository.contracts()])
     const selfList = self ? [self] : []
     return {
       roles,
-      employees: manager ? (storedEmployees.length ? storedEmployees : this.employees.map(item => ({ ...item, vacationDays: this.availableDays(item.id) }))) : selfList,
-      requests: manager ? [...this.requests, ...ownRequests] : ownRequests,
-      contracts: manager ? (storedContracts.length ? storedContracts : this.contracts) : [],
-      logs: manager ? this.logs : this.logs.filter(item => item.userId === user.id && item.username === user.username),
+      employees: manager ? storedEmployees : selfList,
+      requests: manager ? await this.repository.allRequests() : ownRequests,
+      contracts: manager ? storedContracts : [],
+      logs,
       account: { ...user, employee: self },
     }
   }
@@ -149,22 +184,24 @@ export class HrService {
     return { id, ...data, profileComplete: Boolean(data.phone && data.address && data.birthDate) }
   }
 
-  async createContract(body: { employeeId: number; startDate: string; endDate?: string; type: string; salary: number; schedule?: string; payPeriod?: string }, user: AuthenticatedUser) {
+  async createContract(body: { employeeId: number; startDate: string; endDate?: string; type: string; salary:number; cargoIds:number[]; schedule?: string; payPeriod?: string }, user: AuthenticatedUser) {
     await this.requireManager(user)
     const employeeId = Number(body.employeeId)
-    const salary = Number(body.salary)
     if (!Number.isInteger(employeeId) || employeeId < 1) throw new BadRequestException('Selecciona un empleado válido')
-    if (!Number.isFinite(salary) || salary <= 0) throw new BadRequestException('El sueldo debe ser mayor que cero')
+    const salary=Number(body.salary)
+    if(!Number.isFinite(salary)||salary<=0||salary>=1e8) throw new BadRequestException('El sueldo debe ser mayor que cero')
+    if (!Array.isArray(body.cargoIds) || body.cargoIds.length === 0 || body.cargoIds.some(id=>!Number.isInteger(Number(id))||Number(id)<1)) throw new BadRequestException('Selecciona al menos un cargo válido')
     const data = {
       employeeId, startDate: date(body.startDate), endDate: body.endDate ? date(body.endDate) : undefined,
-      type: text(body.type, 'Tipo de contrato', 50), salary,
+      type: text(body.type, 'Tipo de contrato', 50), salary, cargoIds:[...new Set(body.cargoIds.map(Number))],
       schedule: body.schedule ? text(body.schedule, 'Jornada', 100) : undefined,
       payPeriod: body.payPeriod ? text(body.payPeriod, 'Período de pago', 20) : undefined,
     }
     if (data.endDate && data.endDate < data.startDate) throw new BadRequestException('El término no puede ser anterior al inicio')
     const id = await this.repository.createContract(data, user.source === 'db' ? user.employeeId : null)
     this.addLog(user, 'Creó contrato', `Contrato #${id}, empleado #${employeeId}`)
-    return { id, ...data, status: 'Vigente' as const }
+    const contract=(await this.repository.contracts()).find(item=>item.id===id)
+    return contract ?? { id, employeeId, startDate:data.startDate, endDate:data.endDate, type:data.type, salary:data.salary, status:'Vigente' as const }
   }
 
   // Sin restricción de rol (solo JWT): Finanzas consulta aquí las liquidaciones aprobadas.
@@ -204,6 +241,11 @@ export class HrService {
     if (decision !== 'Aprobada' && decision !== 'Rechazada') {
       throw new BadRequestException('La decisión debe ser Aprobada o Rechazada')
     }
+    if (user.source === 'db') {
+      const request = await this.repository.decideRequest(id, decision === 'Aprobada' ? 'aprobada' : 'rechazada', user.employeeId, reason)
+      this.addLog(user, `${decision} solicitud`, `Solicitud ${request.type} #${id}`)
+      return request
+    }
     const request = this.requests.find((item) => item.id === id)
     if (!request) throw new NotFoundException('No se encontró la solicitud')
     if (request.status !== 'Pendiente') throw new BadRequestException('La solicitud ya fue resuelta')
@@ -212,10 +254,29 @@ export class HrService {
     return request
   }
 
+  async getTerminations(user: AuthenticatedUser): Promise<TerminationProcess[]> {
+    await this.requireManager(user)
+    return this.repository.terminations()
+  }
+
+  async createTermination(body: { employeeId:number; contractId?:number; reason:string; effectiveDate:string; notes?:string }, user: AuthenticatedUser) {
+    await this.requireManager(user)
+    const employeeId = Number(body.employeeId)
+    if (!Number.isInteger(employeeId) || employeeId < 1) throw new BadRequestException('Selecciona un empleado válido')
+    const reason = text(body.reason, 'Motivo', 120)
+    const effectiveDate = date(body.effectiveDate)
+    const notes = body.notes ? text(body.notes, 'Observaciones', 1000) : undefined
+    const contractId = body.contractId === undefined || body.contractId === null ? undefined : Number(body.contractId)
+    if (contractId !== undefined && (!Number.isInteger(contractId) || contractId < 1)) throw new BadRequestException('Contrato inválido')
+    const id = await this.repository.createTermination({ employeeId, contractId, reason, effectiveDate, notes }, user.source === 'db' ? user.employeeId : null)
+    this.addLog(user, 'Registró desvinculación', `Proceso #${id}, empleado #${employeeId}`)
+    return (await this.repository.terminations()).find(item => item.id === id)
+  }
+
   async renewContract(id: number, user: AuthenticatedUser) {
     await this.requireManager(user)
     if (await this.repository.hasContract(id)) {
-      const stored = await this.repository.renewContract(id)
+      const stored = await this.repository.renewContract(id,user.source === 'db' ? user.employeeId : null)
       if (!stored) throw new BadRequestException('Solo se pueden renovar contratos vigentes')
       this.addLog(user, 'Renovó contrato', `Contrato #${id} renovado`)
       return stored
@@ -235,7 +296,7 @@ export class HrService {
   async terminateContract(id: number, user: AuthenticatedUser) {
     await this.requireManager(user)
     if (await this.repository.hasContract(id)) {
-      const stored = await this.repository.terminateContract(id)
+      const stored = await this.repository.terminateContract(id,user.source === 'db' ? user.employeeId : null)
       if (!stored) throw new BadRequestException('El contrato no se puede finalizar antes de su fecha de inicio')
       this.addLog(user, 'Terminó contrato anticipadamente', `Contrato #${id}`)
       return stored
@@ -274,7 +335,7 @@ export class HrService {
   }
 
   async requireManager(user: AuthenticatedUser) {
-    if (!managerRoles.includes(user.role)) throw new ForbiddenException('Se requiere rol Administrador o Jefe RRHH')
+    if (!managerRoles.some(role=>role===user.role||user.roles?.includes(role))) throw new ForbiddenException('Se requiere rol Administrador o Jefe RRHH')
     await this.requireProfile(user)
   }
 
@@ -307,6 +368,21 @@ export class HrService {
     this.requests.push(request)
     this.addLog(user, 'Solicitó vacaciones', `Solicitud #${request.id}, empleado #${employee.id}, ${days} días hábiles`)
     return request
+  }
+
+  async getAbsenceTypes() { return this.repository.absenceTypes() }
+
+  async createAbsence(body:{type:string;startDate:string;endDate:string;reason:string}, user:AuthenticatedUser) {
+    await this.requireProfile(user)
+    if (body.type === 'Vacaciones') throw new BadRequestException('Las vacaciones se solicitan desde la sección Mis vacaciones')
+    const startDate=date(body.startDate), endDate=date(body.endDate)
+    if (endDate < startDate) throw new BadRequestException('La fecha final debe ser posterior al inicio')
+    const days=businessDays(startDate,endDate)
+    if (days < 1) throw new BadRequestException('El rango debe incluir al menos un día hábil')
+    const reason=text(body.reason,'Motivo',255)
+    const result=await this.repository.createAbsence(user.employeeId,text(body.type,'Tipo',100),startDate,endDate,days,reason)
+    this.addLog(user,'Solicitó ausencia',`Solicitud #${result.id}: ${result.type}`)
+    return result
   }
 
   // El correo lo registra RRHH al crear la cuenta (es el identificador de login), por eso no se pide aquí.

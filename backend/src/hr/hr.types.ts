@@ -35,7 +35,16 @@ export interface EmploymentContract {
   endDate?: string
   type: string
   salary: number
+  cargoIds?:number[]
   status: 'Vigente' | 'Terminado' | 'Terminado anticipadamente'
+}
+
+export interface JobCatalogItem {
+  id:number
+  name:string
+  departmentId:number
+  department:string
+  moduleCode:string
 }
 
 export interface ApplicantInterview {
@@ -95,11 +104,24 @@ export interface AuditLog {
   occurredAt: string
 }
 
+export interface TerminationProcess {
+  id: number
+  employeeId: number
+  employeeName: string
+  contractId?: number
+  reason: string
+  effectiveDate: string
+  status: 'Pendiente' | 'En proceso' | 'Finalizado' | 'Cancelado'
+  notes?: string
+  createdAt: string
+}
+
 export interface ManagedUser {
   id: number
   name: string
   email: string
   role: string
+  roles: string[]
   status: 'activo' | 'inactivo' | 'bloqueado'
   lastLogin?: string
 }

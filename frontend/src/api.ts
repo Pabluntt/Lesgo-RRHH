@@ -4,6 +4,7 @@ export interface SessionUser {
   id: number
   username: string
   role: string
+  roles?:string[]
   employeeId: number
 }
 
@@ -42,6 +43,7 @@ export interface EmploymentContract {
   salary: number
   status: 'Vigente' | 'Terminado' | 'Terminado anticipadamente'
 }
+export interface JobCatalogItem { id:number;name:string;departmentId:number;department:string;moduleCode:string }
 
 export interface ApplicantInterview {
   id: number
@@ -83,6 +85,19 @@ export interface AuditLog {
   occurredAt: string
 }
 
+export interface TerminationProcess {
+  id: number
+  employeeId: number
+  employeeName: string
+  contractId?: number
+  reason: string
+  effectiveDate: string
+  status: 'Pendiente' | 'En proceso' | 'Finalizado' | 'Cancelado'
+  notes?: string
+  createdAt: string
+}
+export interface PayrollRequest { id:number; employeeId:number; contractId:number; period:string; netAmount:number; scheduledPaymentDate:string; approvalStatus:'Pendiente'|'Aprobada'|'Rechazada' }
+
 export interface DashboardData {
   roles: string[]
   employees: Employee[]
@@ -122,6 +137,8 @@ export async function login(username: string, password: string) {
 }
 
 export const getDashboard = (token: string) => request<DashboardData>('/hr/dashboard', token)
+export const getAbsenceTypes = (token:string) => request<{name:string;requiresDocument:boolean}[]>('/hr/absence-types',token)
+export const createAbsence = (token:string,body:object) => request<AbsenceRequest>('/hr/requests',token,{method:'POST',body:JSON.stringify(body)})
 export const authorizeModuleAccess = (token: string, moduleId: string) =>
   request<{ moduleId: string; allowed: true }>(`/auth/modules/${encodeURIComponent(moduleId)}/access`, token)
 
@@ -133,24 +150,34 @@ export interface ManagedUser {
   name: string
   email: string
   role: string
+  roles:string[]
   status: 'activo' | 'inactivo' | 'bloqueado'
   lastLogin?: string
 }
 
 export const getManagedUsers = (token: string) => request<ManagedUser[]>('/hr/users', token)
-export const updateManagedUser = (token: string, id: number, body: { role?: string; status?: ManagedUser['status']; password?: string }) =>
+export const updateManagedUser = (token: string, id: number, body: { role?: string; roles?:string[]; status?: ManagedUser['status']; password?: string }) =>
   request<ManagedUser>(`/hr/users/${id}`, token, { method: 'PATCH', body: JSON.stringify(body) })
 
 export const createContract = (token: string, body: object) => request<EmploymentContract>('/hr/contracts', token, { method: 'POST', body: JSON.stringify(body) })
+export const getJobCatalog = (token:string,module?:string) => request<JobCatalogItem[]>(`/hr/job-catalog${module?`?module=${encodeURIComponent(module)}`:''}`,token)
 export const getApplicants = (token: string) => request<Applicant[]>('/hr/applicants', token)
+export const createApplicant = (token:string, body:object) => request<Applicant>('/hr/applicants',token,{method:'POST',body:JSON.stringify(body)})
+export const updateApplicantStatus = (token:string,id:number,status:Applicant['status']) => request<Applicant>(`/hr/applicants/${id}/status`,token,{method:'PATCH',body:JSON.stringify({status})})
 export const getInterviewers = (token: string) => request<Interviewer[]>('/hr/interviewers', token)
 export const scheduleApplicantInterview = (token: string, id: number, body: object) => request<ApplicantInterview>(`/hr/applicants/${id}/interviews`, token, { method: 'POST', body: JSON.stringify(body) })
 
-export const decideRequest = (token: string, id: number, decision: 'Aprobada' | 'Rechazada') =>
+export const decideRequest = (token: string, id: number, decision: 'Aprobada' | 'Rechazada', reason?: string) =>
   request<AbsenceRequest>(`/hr/requests/${id}/decision`, token, {
     method: 'POST',
-    body: JSON.stringify({ decision }),
+    body: JSON.stringify({ decision, reason }),
   })
+
+export const getTerminations = (token: string) => request<TerminationProcess[]>('/hr/terminations', token)
+export const createTermination = (token: string, body: object) => request<TerminationProcess>('/hr/terminations', token, { method: 'POST', body: JSON.stringify(body) })
+export const getPayrolls = (token:string) => request<PayrollRequest[]>('/hr/liquidaciones',token)
+export const createPayroll = (token:string,body:object) => request<PayrollRequest>('/hr/liquidaciones',token,{method:'POST',body:JSON.stringify(body)})
+export const decidePayroll = (token:string,id:number,decision:'Aprobada'|'Rechazada') => request<PayrollRequest>(`/hr/liquidaciones/${id}/decision`,token,{method:'POST',body:JSON.stringify({decision})})
 
 export const renewContract = (token: string, id: number) =>
   request<EmploymentContract>(`/hr/contracts/${id}/renew`, token, { method: 'POST' })

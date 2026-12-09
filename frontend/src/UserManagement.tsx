@@ -14,9 +14,22 @@ const statusLabels: Record<ManagedUser['status'], string> = {
   bloqueado: 'Bloqueado',
 }
 
+const roleModules:Record<string,{name:string;roles:string[]}>={
+ compras:{name:'Compras',roles:['JEFE_COMPRAS','ANALISTA_COMPRAS','ASISTENTE_COMPRAS']},
+ inventario:{name:'Inventario',roles:['JEFE_BODEGA','OPERADOR_BODEGA','CONSULTA_BODEGA']},
+ ventas:{name:'e-Commerce y Ventas',roles:['JEFE_VENTAS','ANALISTA_VENTAS','ASISTENTE_VENTAS']},
+ crm:{name:'CRM',roles:['CRM_ADMIN','CRM_EJECUTIVO','CRM_ANALISTA']},
+ rrhh:{name:'Recursos Humanos',roles:['Jefe RRHH','Jefe(a) RRHH','Jefe(a) de RRHH','Analista RRHH','Analista de RRHH','Asistente RRHH','Coordinador','Analista','Asistente','Supervisor']},
+ logistica:{name:'Logística',roles:['LOG_COORDINADOR','LOG_DESPACHO','LOG_RECEPCION']},
+ finanzas:{name:'Finanzas',roles:['JEFE_FINANZAS','ANALISTA_FINANZAS','ASISTENTE_FINANZAS','Contador']},
+ postventa:{name:'Postventa',roles:['JEFE_POSTVENTA','ANALISTA_POSTVENTA','ASISTENTE_POSTVENTA']},
+}
+
 export default function UserManagement({ token, roles, currentEmployeeId, onSaved }: Props) {
   const [users, setUsers] = useState<ManagedUser[]>([])
-  const [selectedRoles, setSelectedRoles] = useState<Record<number, string>>({})
+  const [selectedRoles, setSelectedRoles] = useState<Record<number, string[]>>({})
+  const [moduleFilter,setModuleFilter]=useState('Todos')
+  const [onlyAssigned,setOnlyAssigned]=useState(false)
   const [selectedStatuses, setSelectedStatuses] = useState<Record<number, ManagedUser['status']>>({})
   const [passwords, setPasswords] = useState<Record<number, string>>({})
   const [loading, setLoading] = useState(true)
@@ -30,7 +43,7 @@ export default function UserManagement({ token, roles, currentEmployeeId, onSave
       .then(rows => {
         if (!active) return
         setUsers(rows)
-        setSelectedRoles(Object.fromEntries(rows.map(user => [user.id, user.role])))
+        setSelectedRoles(Object.fromEntries(rows.map(user => [user.id, user.roles ?? (user.role==='Sin rol'?[]:[user.role])])))
         setSelectedStatuses(Object.fromEntries(rows.map(user => [user.id, user.status])))
       })
       .catch(loadError => {
@@ -45,15 +58,16 @@ export default function UserManagement({ token, roles, currentEmployeeId, onSave
     setError('')
     setSuccess('')
     try {
+      const userRoles=selectedRoles[user.id] ?? user.roles ?? (user.role==='Sin rol'?[]:[user.role])
       await updateManagedUser(token, user.id, {
-        role: selectedRoles[user.id] ?? user.role,
+        roles:userRoles,
         status: selectedStatuses[user.id] ?? user.status,
         ...(passwords[user.id] ? { password: passwords[user.id] } : {}),
       })
       setPasswords(current => ({ ...current, [user.id]: '' }))
       setUsers(current => current.map(item => ({
         ...item,
-        ...(item.id === user.id ? { role: selectedRoles[user.id] ?? item.role, status: selectedStatuses[user.id] ?? item.status } : {}),
+        ...(item.id === user.id ? { roles:userRoles, role:userRoles[0]??'Sin rol', status: selectedStatuses[user.id] ?? item.status } : {}),
       })))
       setSuccess(`Cambios guardados para ${user.name}.`)
       await onSaved()
@@ -64,18 +78,19 @@ export default function UserManagement({ token, roles, currentEmployeeId, onSave
     }
   }
 
+  const selectedModule=roleModules[moduleFilter]
+  const visibleRoles=selectedModule?roles.filter(role=>selectedModule.roles.includes(role)):[]
+  const shownUsers=selectedModule&&onlyAssigned?users.filter(user=>(selectedRoles[user.id]??user.roles??[]).some(role=>selectedModule.roles.includes(role))):users
   return <section className="data-card user-management">
-    <div className="data-card-heading"><div><h2>Usuarios registrados</h2><p>Modifica roles, estado de acceso y restablece contraseñas.</p></div><span className="soft-chip">{users.length} cuentas</span></div>
+    <div className="data-card-heading"><div><h2>Usuarios registrados</h2><p>Filtra por módulo y asigna un rol de acceso por área.</p></div><span className="soft-chip">{users.length} cuentas</span></div>
+    <div className="role-filter-row"><label className="module-role-filter">Módulo<select value={moduleFilter} onChange={event=>setModuleFilter(event.target.value)}><option value="Todos">Todos los módulos</option>{Object.entries(roleModules).map(([id,module])=><option key={id} value={id}>{module.name}</option>)}</select></label>{selectedModule&&<label className="assigned-filter"><input type="checkbox" checked={onlyAssigned} onChange={event=>setOnlyAssigned(event.target.checked)}/>Mostrar solo usuarios con acceso a {selectedModule.name}</label>}</div>
     {error && <div className="alert alert-error user-management-alert" role="alert">{error}</div>}
     {success && <div className="alert alert-success user-management-alert" role="status">{success}</div>}
     {loading ? <p className="user-management-empty">Cargando cuentas…</p> : users.length === 0 ? <p className="user-management-empty">No hay usuarios registrados en la base de datos.</p> : <div className="table-scroll"><table className="users-table">
-      <thead><tr><th>USUARIO</th><th>ROL</th><th>ESTADO</th><th>RESTABLECER CONTRASEÑA</th><th /></tr></thead>
-      <tbody>{users.map(user => <tr key={user.id}>
+      <thead><tr><th>USUARIO</th><th>{selectedModule?`ROL · ${selectedModule.name}`:'ROLES POR MÓDULO'}</th><th>ESTADO</th><th>RESTABLECER CONTRASEÑA</th><th /></tr></thead>
+      <tbody>{shownUsers.map(user => <tr key={user.id}>
         <td><span className="table-person"><span><b>{user.name}{user.id === currentEmployeeId ? ' · Tú' : ''}</b><small>{user.email || 'Sin correo'} · Último acceso: {user.lastLogin ? new Date(user.lastLogin).toLocaleString('es-CL') : 'Nunca'}</small></span></span></td>
-        <td><select aria-label={`Rol de ${user.name}`} value={selectedRoles[user.id] ?? user.role} onChange={event => setSelectedRoles(current => ({ ...current, [user.id]: event.target.value }))}>
-          {user.role === 'Sin rol' && <option value="Sin rol" disabled>Sin rol asignado</option>}
-          {roles.map(role => <option key={role} value={role}>{role}</option>)}
-        </select></td>
+        <td>{selectedModule?<select aria-label={`Rol de ${user.name} en ${selectedModule.name}`} value={(selectedRoles[user.id]??user.roles??[]).find(role=>selectedModule.roles.includes(role))??''} onChange={event=>setSelectedRoles(current=>{const existing=current[user.id]??user.roles??(user.role==='Sin rol'?[]:[user.role]);return {...current,[user.id]:[...existing.filter(role=>!selectedModule.roles.includes(role)),...(event.target.value?[event.target.value]:[])]}})}><option value="">Sin acceso al módulo</option>{visibleRoles.map(role=><option key={role}>{role}</option>)}</select>:<span className="role-chip-list">{(selectedRoles[user.id]??user.roles??(user.role==='Sin rol'?[]:[user.role])).length? (selectedRoles[user.id]??user.roles??[user.role]).map(role=><small key={role}>{role}</small>):'Sin roles asignados'}</span>}</td>
         <td><select aria-label={`Estado de ${user.name}`} value={selectedStatuses[user.id] ?? user.status} onChange={event => setSelectedStatuses(current => ({ ...current, [user.id]: event.target.value as ManagedUser['status'] }))}>
           {(Object.keys(statusLabels) as ManagedUser['status'][]).map(status => <option key={status} value={status}>{statusLabels[status]}</option>)}
         </select></td>

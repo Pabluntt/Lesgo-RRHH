@@ -84,6 +84,8 @@ empleado (actor) ──< auditoria
 
 **Clave primaria compuesta:** `(id_contrato, id_cargo)`
 
+El sueldo total acordado se guarda en `contrato.sueldo_base`; `contrato_cargo` conserva los cargos asociados. El esquema no tiene tarifa individual por cargo ni una tabla de actividades remunerables.
+
 ### `hora_extra`
 | Campo | Tipo | Restricciones | Descripción |
 |---|---|---|---|

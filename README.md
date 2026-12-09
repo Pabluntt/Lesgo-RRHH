@@ -88,21 +88,22 @@ docker compose down
 
 El secreto JWT se puede configurar mediante `JWT_SECRET` en el entorno o en un archivo `.env` basado en `.env.example`. El valor predeterminado de Compose es solo para desarrollo local.
 
-## Funcionalidades demo
+## Funcionalidades
 
 Los formularios de alta de usuarios, perfil inicial obligatorio y solicitud de vacaciones
 están documentados en [Usuarios y vacaciones](docs/usuarios-vacaciones.md), incluyendo
 relaciones con el SQL, permisos, saldo inicial y calendario hábil de prueba.
 
 - **Plantilla:** empleados de ejemplo agrupados por rol, con cargo, departamento y estado.
-- **Licencias y vacaciones:** solicitudes de ejemplo con aprobación/rechazo. Las aprobaciones se reflejan como ausencia cuando su rango incluye la fecha actual.
-- **Contratos:** alta asociada a un empleado, vigencias y alertas a 30 días. Se permite renovar o terminar anticipadamente.
-- **Postulantes:** lista con filtros por nombre/correo, cargo y estado; permite programar entrevistas con fecha, hora, etapa, empleado entrevistador y modalidad.
-- **Mi Cuenta:** usuario ERP de ejemplo asociado a un empleado y actividad reciente.
-- **Auditoría (`log`):** acciones de revisión de solicitudes y gestión de contratos, con usuario ERP, empleado asociado, acción y fecha/hora.
-- **Desvinculaciones:** vista inicial; el MER todavía no define la entidad necesaria para persistir esos procesos.
+- **Licencias y vacaciones:** solicitudes y decisiones persistidas; cada empleado consulta sus solicitudes y RRHH consulta la bandeja del equipo.
+- **Contratos:** alta, consulta, renovación y término anticipado persistidos. Los cargos del contrato se vinculan mediante `contrato_cargo`; el salario acordado se guarda en `contrato.sueldo_base`.
+- **Postulantes:** alta, filtros, cambio de estado y entrevistas persistidos.
+- **Mi Cuenta:** perfil y actividad consultada desde la auditoría SQL.
+- **Desvinculaciones:** registro persistido con empleado, contrato opcional, motivo y fecha efectiva.
+- **Liquidaciones:** alta y aprobación/rechazo persistidos para su integración con Finanzas.
+- **Usuarios y roles:** creación y gestión en vistas separadas; la asignación conserva varios roles y permite filtrarlos por módulo.
 
-Los empleados, usuarios y contratos creados por los formularios se guardan en PostgreSQL. Parte de las solicitudes y datos iniciales siguen siendo demostraciones en memoria. La autenticación es un adaptador local de demostración: al integrar el ERP real habrá que sustituir el usuario sembrado por la validación de su identidad/token, manteniendo el vínculo `usuario` → `empleado` para los logs.
+Las cuentas del modo de demostración usan datos en memoria. Las cuentas autenticadas contra PostgreSQL operan sobre registros persistidos; no se inyectan empleados o solicitudes ficticios en su dashboard.
 
 ### API inicial
 
@@ -115,10 +116,12 @@ Los empleados, usuarios y contratos creados por los formularios se guardan en Po
 - `GET /hr/interviewers`: lista empleados activos que pueden entrevistar.
 - `POST /hr/applicants/:id/interviews`: agenda una entrevista para un postulante.
 - `POST /hr/requests/:id/decision`: aprueba o rechaza una solicitud.
+- `GET, POST /hr/terminations`: consulta y registra procesos de desvinculación (solo RRHH).
+- `GET, POST /hr/liquidaciones`: consulta y registra solicitudes para Finanzas.
 - `POST /hr/contracts/:id/renew`: renueva un contrato por un año.
 - `POST /hr/contracts/:id/terminate`: termina anticipadamente un contrato.
 
-El esquema de postulantes y entrevistas está en `sql/05_postulantes_entrevistas.sql`; ejecútalo en la base de datos RRHH antes de abrir esa sección. El entrevistador se relaciona con `rrhh.empleado` mediante clave foránea. Las postulaciones deben ingresarse desde el proceso que las origine; todavía no existe un formulario público de postulación.
+Ejecuta los scripts SQL en orden. Aplica `sql/08_desvinculaciones.sql` a las bases existentes; el backend no ejecuta migraciones automáticamente. Para el esquema actual, cada cargo pertenece a un departamento que identifica el área/módulo, y los cargos asignados al contrato se guardan en `contrato_cargo`. El sueldo acordado se ingresa en el contrato porque el esquema no contiene una tarifa por cargo ni un catálogo de actividades remuneradas. El entrevistador se relaciona con `rrhh.empleado` mediante clave foránea.
 
 ## Estructura
 

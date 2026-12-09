@@ -1,0 +1,231 @@
+/* Tema compartido con LesGo E-Commerce: paleta, tipografías y superficies. */
+:root {
+  --lego-red: #E52521;
+  --lego-red-hover: #CC1F1C;
+  --lego-red-soft: #FEF2F2;
+  --lego-yellow: #FFD500;
+  --lego-yellow-dark: #D4A000;
+  --lego-blue: #0284C7;
+  --lego-green: #10B981;
+  --dark-red-btn: #881337;
+  --dark-red-btn-hover: #70102E;
+
+  --bg-page: #F8FAFC;
+  --surface-card: #FFFFFF;
+  --surface-subtle: #F1F5F9;
+  --surface-muted: #E2E8F0;
+  --text-main: #0F172A;
+  --text-body: #334155;
+  --text-caption: #64748B;
+  --text-light: #94A3B8;
+  --border-light: #E2E8F0;
+  --border-subtle: #F1F5F9;
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, .05);
+  --shadow-md: 0 4px 16px -2px rgba(15, 23, 42, .06);
+  --shadow-lg: 0 12px 28px -6px rgba(15, 23, 42, .08);
+  --font-brand: 'Fredoka', cursive, sans-serif;
+  --font-ui: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+
+  /* Alias para conservar los nombres utilizados por las pantallas de RRHH. */
+  --brand-red: var(--lego-red);
+  --brand-red-deep: var(--lego-red-hover);
+  --brand-red-strong: var(--dark-red-btn);
+  --brand-red-soft: var(--lego-red-soft);
+  --brand-yellow: var(--lego-yellow);
+  --brand-yellow-soft: #FEF9C3;
+  --page-bg: var(--bg-page);
+  --panel-bg: var(--surface-subtle);
+  --card-bg: var(--surface-card);
+  --card-muted: var(--surface-muted);
+  --text-primary: var(--text-main);
+  --text-soft: var(--text-body);
+  --text-muted: var(--text-caption);
+  --line: var(--border-light);
+  --shadow-soft: rgba(15, 23, 42, .06);
+  --white: var(--surface-card);
+  --success: var(--lego-green);
+  --warning: #D97706;
+  --danger: #DC2626;
+
+  font-family: var(--font-ui);
+  color: var(--text-main);
+  background: var(--bg-page);
+  font-size: 16px;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  font-family: var(--font-ui);
+  color: var(--text-main);
+  background: var(--bg-page);
+}
+
+button { transition: all .2s cubic-bezier(.16, 1, .3, 1); }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 3px solid rgba(2, 132, 199, .42);
+  outline-offset: 2px;
+}
+::selection { color: var(--text-main); background: #FEF08A; }
+
+.sidebar {
+  border-right-color: var(--border-light);
+  box-shadow: 1px 0 12px rgba(15, 23, 42, .025);
+}
+.workspace-switch, .help-card { background: var(--surface-subtle); border-radius: 14px; }
+.workspace-avatar, .avatar-indigo { color: #B91C1C; background: var(--lego-red-soft); }
+.brand-mark {
+  color: var(--lego-red);
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: var(--shadow-sm);
+  font-family: var(--font-brand);
+}
+.topbar { box-shadow: 0 4px 20px rgba(229, 37, 33, .18); }
+.topbar::after {
+  bottom: -9px;
+  height: 10px;
+  background-image: radial-gradient(circle at 12px 3px, var(--brand-red) 11px, transparent 12px);
+  background-size: 34px 10px;
+  background-repeat: repeat-x;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .08));
+}
+.stat-card, .team-card, .data-card, .account-card {
+  border-color: var(--border-light);
+  border-radius: 16px;
+  box-shadow: var(--shadow-md);
+}
+.primary-button {
+  border-radius: 11px;
+  background: var(--lego-red);
+  box-shadow: 0 3px 0 #B91C1C, 0 4px 10px rgba(15, 23, 42, .08);
+  font-weight: 700;
+}
+.primary-button:hover:not(:disabled) {
+  background: var(--lego-red-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 0 #B91C1C, 0 6px 14px rgba(15, 23, 42, .12);
+}
+.primary-button:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #B91C1C;
+}
+.module-card { border-color: var(--border-light); border-radius: 16px; box-shadow: var(--shadow-md); }
+.module-card:hover, .module-card:focus-visible { border-color: #FCA5A5; box-shadow: var(--shadow-lg); }
+
+
+/* Marca y navegación con el tratamiento visual del navbar de E-Commerce. */
+.lesgo-logo-text {
+  color: var(--lego-yellow);
+  font-family: var(--font-brand);
+  font-size: 31px;
+  font-weight: 700;
+  letter-spacing: -.6px;
+  line-height: 1;
+  text-shadow: 0 2px 0 var(--lego-yellow-dark), 0 3px 8px rgba(0, 0, 0, .2);
+  user-select: none;
+}
+.lesgo-logo-badge {
+  padding: 3px 7px;
+  border-radius: 6px;
+  color: var(--lego-red);
+  background: #fff;
+  box-shadow: var(--shadow-sm);
+  font-family: var(--font-brand);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .5px;
+}
+.brand { gap: 9px; }
+.brand .lesgo-logo-text { font-size: 28px; }
+.login-brand { gap: 9px; }
+.login-brand .lesgo-logo-text { font-size: 33px; }
+.login-brand .lesgo-logo-badge { font-size: 11px; }
+
+.sidebar {
+  color: #fff;
+  background: var(--lego-red);
+  border-right-color: rgba(255, 255, 255, .16);
+  box-shadow: 3px 0 18px rgba(15, 23, 42, .08);
+}
+.sidebar .workspace-switch {
+  color: #fff;
+  background: rgba(0, 0, 0, .13);
+  border-color: rgba(255, 255, 255, .18);
+}
+.sidebar .workspace-switch b, .sidebar .profile-copy b, .sidebar .help-card b { color: #fff; }
+.sidebar .workspace-switch small, .sidebar .profile-copy small, .sidebar .help-card small { color: rgba(255, 255, 255, .72); }
+.sidebar .workspace-avatar {
+  color: var(--text-main);
+  background: var(--lego-yellow);
+}
+.sidebar .chevron, .sidebar .logout-icon { color: rgba(255, 255, 255, .9); }
+.sidebar .nav-label { color: rgba(255, 255, 255, .64); }
+.sidebar .nav-item { color: rgba(255, 255, 255, .88); }
+.sidebar .nav-item:hover { color: #fff; background: rgba(255, 255, 255, .14); }
+.sidebar .nav-item.active {
+  color: var(--text-main);
+  background: var(--lego-yellow);
+  box-shadow: 0 3px 0 rgba(126, 80, 0, .25);
+  font-weight: 750;
+}
+.sidebar .nav-item.active .nav-icon { color: var(--dark-red-btn); }
+.sidebar .nav-count { color: var(--text-main); background: #fff; }
+.sidebar .help-card {
+  color: #fff;
+  background: rgba(0, 0, 0, .13);
+}
+.sidebar .help-icon {
+  color: var(--text-main);
+  background: var(--lego-yellow);
+}
+.sidebar .profile-mini { border-top-color: rgba(255, 255, 255, .22); }
+
+.module-topbar {
+  position: relative;
+  border-bottom: 0;
+  background: var(--lego-red);
+  box-shadow: 0 4px 20px rgba(229, 37, 33, .2);
+}
+.module-topbar::after {
+  position: absolute;
+  right: 0;
+  bottom: -9px;
+  left: 0;
+  height: 10px;
+  background-image: radial-gradient(circle at 12px 3px, var(--lego-red) 11px, transparent 12px);
+  background-size: 34px 10px;
+  background-repeat: repeat-x;
+  content: "";
+  pointer-events: none;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .08));
+}
+.module-topbar .module-logout {
+  position: relative;
+  z-index: 1;
+  color: #fff;
+  background: rgba(0, 0, 0, .18);
+  border-color: rgba(255, 255, 255, .3);
+  border-radius: 11px;
+  font-weight: 700;
+}
+.module-topbar .module-logout:hover { background: rgba(0, 0, 0, .3); }
+
+@media (max-width: 760px) {
+  .sidebar { box-shadow: 0 4px 16px rgba(15, 23, 42, .12); }
+}
+
+.brand > span.lesgo-logo-badge,
+.login-brand > span.lesgo-logo-badge {
+  color: var(--lego-red);
+  background: #fff;
+  font-family: var(--font-brand);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .5px;
+  line-height: normal;
+  text-shadow: none;
+}
+.login-brand > span.lesgo-logo-badge { font-size: 11px; }

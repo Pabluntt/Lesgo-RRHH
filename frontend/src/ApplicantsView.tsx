@@ -1,5 +1,5 @@
 import { FormEvent, Fragment, useEffect, useMemo, useState } from 'react'
-import { Applicant, getApplicants, getInterviewers, Interviewer, scheduleApplicantInterview } from './api'
+import { Applicant, createApplicant, getApplicants, getInterviewers, Interviewer, scheduleApplicantInterview, updateApplicantStatus } from './api'
 
 const applicantStates: Applicant['status'][] = ['Recibido', 'En revisión', 'Entrevista', 'Seleccionado', 'Rechazado']
 
@@ -15,10 +15,6 @@ function formatDateTime(value: string) {
   return new Date(value).toLocaleString('es-CL', { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-function statusClass(value: string) {
-  return value.toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '-')
-}
-
 export default function ApplicantsView({ token }: { token: string }) {
   const [applicants, setApplicants] = useState<Applicant[]>([])
   const [interviewers, setInterviewers] = useState<Interviewer[]>([])
@@ -30,6 +26,7 @@ export default function ApplicantsView({ token }: { token: string }) {
   const [positionFilter, setPositionFilter] = useState('Todos')
   const [interviewingId, setInterviewingId] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
+  const [showCreate, setShowCreate] = useState(false)
 
   async function loadApplicants() {
     setLoading(true)
@@ -77,10 +74,25 @@ export default function ApplicantsView({ token }: { token: string }) {
     }
   }
 
+  async function saveApplicant(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const form=event.currentTarget; setSaving(true); setError('')
+    try { await createApplicant(token,Object.fromEntries(new FormData(form))); await loadApplicants(); form.reset(); setShowCreate(false); setNotice('Postulante registrado.') }
+    catch(e) { setError(e instanceof Error ? e.message : 'No se pudo guardar el postulante') }
+    finally { setSaving(false) }
+  }
+
+  async function changeStatus(id:number,status:Applicant['status']) {
+    setSaving(true);setError('')
+    try { await updateApplicantStatus(token,id,status); await loadApplicants(); setNotice('Estado del postulante actualizado.') }
+    catch(e) { setError(e instanceof Error ? e.message : 'No se pudo actualizar el estado') }
+    finally { setSaving(false) }
+  }
+
   return <section className="applicants-page">
     <div className="applicants-summary"><div><b>{applicants.length}</b><span>postulantes</span></div><div><b>{applicants.filter(item => item.status === 'Entrevista').length}</b><span>en entrevista</span></div><div><b>{applicants.filter(item => item.status === 'Recibido' || item.status === 'En revisión').length}</b><span>por revisar</span></div></div>
     <div className="data-card applicants-card">
-      <div className="data-card-heading"><div><h2>Postulantes</h2><p>Revisa perfiles y coordina las entrevistas del proceso.</p></div><button className="secondary-button" onClick={() => void loadApplicants()} disabled={loading}>↻ Actualizar</button></div>
+      <div className="data-card-heading"><div><h2>Postulantes</h2><p>Revisa perfiles y coordina las entrevistas del proceso.</p></div><div><button className="primary-button" onClick={() => setShowCreate(!showCreate)}>＋ Registrar postulante</button> <button className="secondary-button" onClick={() => void loadApplicants()} disabled={loading}>↻ Actualizar</button></div></div>
+      {showCreate && <form className="interview-form" onSubmit={event=>void saveApplicant(event)}><strong>Nuevo postulante</strong><label>Nombre<input name="name" required maxLength={100}/></label><label>Apellido<input name="surname" required maxLength={100}/></label><label>Correo<input name="email" type="email" required maxLength={150}/></label><label>Teléfono<input name="phone" maxLength={30}/></label><label>Cargo al que postula<input name="position" required maxLength={120}/></label><label className="interview-notes">Observaciones<input name="notes" maxLength={1000}/></label><button className="primary-button" disabled={saving}>Guardar postulante</button></form>}
       <div className="applicant-filters">
         <label>Buscar<input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Nombre o correo" /></label>
         <label>Estado<select value={stateFilter} onChange={event => setStateFilter(event.target.value)}><option>Todos</option>{applicantStates.map(state => <option key={state}>{state}</option>)}</select></label>
@@ -99,7 +111,7 @@ export default function ApplicantsView({ token }: { token: string }) {
               <tr key={applicant.id}>
                 <td><div className="applicant-person"><div className="avatar avatar-lilac">{`${applicant.name[0] ?? ''}${applicant.surname[0] ?? ''}`.toUpperCase()}</div><div><b>{applicant.name} {applicant.surname}</b><small>{applicant.email}{applicant.phone ? ` · ${applicant.phone}` : ''}</small></div></div></td>
                 <td>{applicant.position}</td><td>{formatDate(applicant.appliedAt)}</td>
-                <td><span className={`applicant-status status-${statusClass(applicant.status)}`}>{applicant.status}</span></td>
+                <td><select aria-label={`Estado de ${applicant.name}`} value={applicant.status} disabled={saving} onChange={event=>void changeStatus(applicant.id,event.target.value as Applicant['status'])}>{applicantStates.map(status=><option key={status}>{status}</option>)}</select></td>
                 <td>{nextInterview ? <><b>{formatDateTime(nextInterview.scheduledAt)}</b><small className="table-secondary">{nextInterview.type} · {nextInterview.interviewer}</small></> : <span className="muted">Sin entrevista</span>}</td>
                 <td><button className="approve-button" disabled={closed || interviewers.length === 0} onClick={() => { setInterviewingId(interviewingId === applicant.id ? null : applicant.id); setError('') }}>{interviewingId === applicant.id ? 'Cancelar' : '＋ Agendar'}</button></td>
               </tr>

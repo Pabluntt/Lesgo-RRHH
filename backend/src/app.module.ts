@@ -4,6 +4,7 @@ import { AuthController } from './auth/auth.controller'
 import { AuthService } from './auth/auth.service'
 import { JwtAuthGuard } from './auth/jwt-auth.guard'
 import { HrController } from './hr/hr.controller'
+import { PublicApplicationsController } from './hr/public-applications.controller'
 import { ModuleApiController } from './hr/module-api.controller'
 import { ModuleApiKeyGuard } from './auth/module-api-key.guard'
 import { HrService } from './hr/hr.service'
@@ -18,7 +19,7 @@ import { HealthController } from './health.controller'
       signOptions: { expiresIn: '8h' },
     }),
   ],
-  controllers: [HealthController, AuthController, HrController, ModuleApiController],
+  controllers: [HealthController, AuthController, HrController, PublicApplicationsController, ModuleApiController],
   providers: [DatabaseService, HrRepository, AuthService, HrService, JwtAuthGuard, ModuleApiKeyGuard],
 })
 export class AppModule {}

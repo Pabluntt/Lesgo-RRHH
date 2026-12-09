@@ -1,5 +1,5 @@
-import { FormEvent, useRef, useState } from 'react'
-import { Employee, createContract, createEmployee, createUser, request } from './api'
+import { FormEvent, useEffect, useRef, useState } from 'react'
+import { Employee, createContract, createEmployee, createUser, getJobCatalog, JobCatalogItem, request } from './api'
 
 type Props = { token: string; onSaved: () => Promise<void> }
 
@@ -48,13 +48,18 @@ export function EmployeeForm({ token, onSaved }: Props) {
 export function UserForm({ token, roles, employees, onSaved }: Props & { roles: string[]; employees: Employee[] }) {
   const state = useSubmit(token, '/hr/users', onSaved, body => createUser(token, body))
   const eligible = employees.filter(employee => !employee.hasUser)
+  const [moduleFilter,setModuleFilter]=useState('compras')
+  const moduleRoles:Record<string,string[]>={compras:['JEFE_COMPRAS','ANALISTA_COMPRAS','ASISTENTE_COMPRAS'],inventario:['JEFE_BODEGA','OPERADOR_BODEGA','CONSULTA_BODEGA'],ventas:['JEFE_VENTAS','ANALISTA_VENTAS','ASISTENTE_VENTAS'],crm:['CRM_ADMIN','CRM_EJECUTIVO','CRM_ANALISTA'],rrhh:['Jefe RRHH','Jefe(a) RRHH','Jefe(a) de RRHH','Analista RRHH','Analista de RRHH','Asistente RRHH','Coordinador','Analista','Asistente','Supervisor'],logistica:['LOG_COORDINADOR','LOG_DESPACHO','LOG_RECEPCION'],finanzas:['JEFE_FINANZAS','ANALISTA_FINANZAS','ASISTENTE_FINANZAS','Contador'],postventa:['JEFE_POSTVENTA','ANALISTA_POSTVENTA','ASISTENTE_POSTVENTA']}
+  const moduleNames:Record<string,string>={compras:'Compras',inventario:'Inventario',ventas:'e-Commerce y Ventas',crm:'CRM',rrhh:'Recursos Humanos',logistica:'Logística',finanzas:'Finanzas',postventa:'Postventa'}
+  const availableRoles=roles.filter(role=>moduleRoles[moduleFilter]?.includes(role))
   return <form className="people-form data-card" onSubmit={event => state.submit(event)}>
     <h2>Crear usuario de acceso</h2>
     <p>Asocia una cuenta a un empleado ya registrado. El correo de acceso será el correo de contacto del empleado.</p>
     {eligible.length ? <>
     <label>Empleado<select name="employeeId" required defaultValue=""><option value="" disabled>Selecciona un empleado</option>{eligible.map(employee => <option value={employee.id} key={employee.id}>{employee.name} · {employee.email}</option>)}</select></label>
     <label>Contraseña inicial<input name="password" type="password" required minLength={8} maxLength={72} autoComplete="new-password" /></label>
-    <label>Rol<select name="role" required defaultValue=""><option value="" disabled>Selecciona un rol</option>{roles.map(role => <option key={role}>{role}</option>)}</select></label>
+    <label>Módulo<select value={moduleFilter} onChange={event=>setModuleFilter(event.target.value)}>{Object.entries(moduleNames).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
+    <label>Rol<select name="role" required defaultValue=""><option value="" disabled>Selecciona un rol</option>{availableRoles.map(role => <option key={role}>{role}</option>)}</select></label>
     <FormStatus {...state} />
     <button className="primary-button" disabled={state.busy}>Crear usuario</button>
     </> : <p className="alert">No hay empleados disponibles para crear un usuario. Registra primero a un empleado o revisa si ya tiene una cuenta.</p>}
@@ -63,7 +68,13 @@ export function UserForm({ token, roles, employees, onSaved }: Props & { roles: 
 
 export function ContractForm({ token, employees, onSaved }: Props & { employees: Employee[] }) {
   const state = useSubmit(token, '/hr/contracts', onSaved, body => createContract(token, body))
-  return <form className="people-form data-card" onSubmit={event => state.submit(event)}>
+  const [catalog,setCatalog]=useState<JobCatalogItem[]>([])
+  const [moduleFilter,setModuleFilter]=useState('Todos')
+  const [cargoIds,setCargoIds]=useState<number[]>([])
+  useEffect(()=>{getJobCatalog(token).then(setCatalog).catch(()=>setCatalog([]))},[token])
+  const modules=[...new Map(catalog.map(item=>[item.moduleCode,item.department])).entries()]
+  const visibleCatalog=moduleFilter==='Todos'?catalog:catalog.filter(item=>item.moduleCode===moduleFilter)
+  return <form className="people-form data-card" onSubmit={event => state.submit(event,{...Object.fromEntries(new FormData(event.currentTarget)),cargoIds,salary:Number(new FormData(event.currentTarget).get('salary'))})}>
     <h2>Registrar contrato</h2>
     <p>Asocia las condiciones laborales a un empleado registrado.</p>
     <label>Empleado<select name="employeeId" required defaultValue=""><option value="" disabled>Selecciona un empleado</option>{employees.map(employee => <option value={employee.id} key={employee.id}>{employee.name} · {employee.rut}</option>)}</select></label>
@@ -71,12 +82,17 @@ export function ContractForm({ token, employees, onSaved }: Props & { employees:
     <div className="form-fields-grid">
       <label>Fecha de inicio<input name="startDate" type="date" required /></label>
       <label>Fecha de término <small>(opcional para contrato indefinido)</small><input name="endDate" type="date" /></label>
-      <label>Sueldo base<input name="salary" type="number" min="1" step="1" required /></label>
       <label>Jornada<input name="schedule" maxLength={100} placeholder="Ej.: 44 horas semanales" /></label>
       <label>Período de pago<select name="payPeriod" defaultValue=""><option value="">Selecciona</option><option>Mensual</option><option>Quincenal</option><option>Semanal</option></select></label>
     </div>
+    <div className="contract-role-picker"><div className="data-card-heading"><div><h3>Cargos del contrato</h3><p>Los cargos existentes se obtienen desde departamento → cargo y se vinculan mediante contrato_cargo.</p></div></div>
+      <label>Filtrar por módulo<select value={moduleFilter} onChange={event=>setModuleFilter(event.target.value)}><option>Todos</option>{modules.map(([code,name])=><option value={code} key={code}>{name}</option>)}</select></label>
+      {visibleCatalog.map(cargo=><label className="cargo-select" key={cargo.id}><input type="checkbox" checked={cargoIds.includes(cargo.id)} onChange={event=>setCargoIds(current=>event.target.checked?[...current,cargo.id]:current.filter(id=>id!==cargo.id))}/><b>{cargo.name}</b><span>{cargo.department}</span></label>)}
+      <p className="catalog-message">El esquema actual guarda el sueldo total en contrato.sueldo_base; no define tarifas por cargo ni actividades remuneradas.</p>
+    </div>
+    <label>Sueldo mensual acordado<input name="salary" type="number" min="1" step="1" required/></label>
     <FormStatus {...state} />
-    <button className="primary-button" disabled={state.busy || employees.length === 0}>Registrar contrato</button>
+    <button className="primary-button" disabled={state.busy || employees.length === 0 || cargoIds.length===0}>Registrar contrato</button>
   </form>
 }
 

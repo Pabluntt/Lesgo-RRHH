@@ -352,6 +352,20 @@ td { font-size: 12px; padding-top: 14px; padding-bottom: 14px; }
 
 .user-admin-layout { display: grid; grid-template-columns: minmax(270px, .75fr) minmax(0, 1.5fr); align-items: start; gap: 18px; }
 .user-admin-layout > .people-form { width: 100%; max-width: none; }
+ .user-admin-page { display:grid; gap:16px; }
+ .user-admin-tabs { display:flex; gap:8px; padding:5px; width:max-content; max-width:100%; border:1px solid var(--border,#e7e8ee); border-radius:12px; background:#f7f8fb; }
+ .user-admin-tabs button { border:0; border-radius:9px; padding:10px 16px; color:#667085; background:transparent; font:inherit; cursor:pointer; }
+ .user-admin-tabs button.active { color:#292b3c; background:#fff; box-shadow:0 1px 4px #1d234010; font-weight:650; }
+ .role-filter-row { display:flex; align-items:end; flex-wrap:wrap; gap:16px; margin:14px 0; }
+ .module-role-filter { display:grid; gap:6px; min-width:240px; }
+ .assigned-filter { display:flex; align-items:center; gap:8px; padding:10px 0; }
+ .role-chip-list { display:flex; flex-wrap:wrap; gap:5px; }
+ .role-chip-list small { border-radius:20px; padding:4px 8px; background:#f0efff; color:#5141a6; }
+ .contract-role-picker { display:grid; gap:12px; margin:16px 0; padding:18px; border:1px solid #e7e8ee; border-radius:14px; }
+ .cargo-assignment { display:grid; gap:10px; margin:0; padding:14px; border:1px solid #e7e8ee; border-radius:12px; }
+ .cargo-assignment .cargo-select { display:flex; align-items:center; gap:10px; }
+ .cargo-assignment .cargo-select span { margin-left:auto; color:#667085; }
+ .catalog-message { color:#5141a6; font-size:.9rem; }
 .user-management { min-width: 0; }
 .user-management .data-card-heading { align-items: flex-start; }
 .user-management-alert { margin: 0 18px 12px; }

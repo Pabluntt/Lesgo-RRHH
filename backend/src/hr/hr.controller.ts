@@ -21,7 +21,7 @@ export class HrController {
   @Patch('users/:id')
   updateUser(
     @Param('id', ParseIntPipe) id: number,
-    @Body() body: { role?: string; status?: string; password?: string },
+    @Body() body: { role?: string; roles?:string[]; status?: string; password?: string },
     @Request() request: AuthenticatedRequest,
   ) {
     return this.auth.updateManagedUser(id, body, request.user)
@@ -37,6 +37,8 @@ export class HrController {
     return this.hrService.createContract(body, request.user)
   }
 
+  @Get('job-catalog') getJobCatalog(@Query('module') module:string|undefined,@Request() request:AuthenticatedRequest) { return this.hrService.getJobCatalog(module,request.user) }
+
   @Post('profile')
   profile(@Body() body: Parameters<HrService['completeProfile']>[0], @Request() request: AuthenticatedRequest) {
     return this.hrService.completeProfile(body, request.user)
@@ -47,6 +49,9 @@ export class HrController {
     return this.hrService.createVacation(body, request.user)
   }
 
+  @Get('absence-types') getAbsenceTypes() { return this.hrService.getAbsenceTypes() }
+  @Post('requests') createAbsence(@Body() body: Parameters<HrService['createAbsence']>[0], @Request() request:AuthenticatedRequest) { return this.hrService.createAbsence(body,request.user) }
+
   @Get('dashboard')
   getDashboard(@Request() request: AuthenticatedRequest) {
     return this.hrService.getDashboard(request.user)
@@ -55,6 +60,16 @@ export class HrController {
   @Get('applicants')
   getApplicants(@Request() request: AuthenticatedRequest) {
     return this.hrService.getApplicants(request.user)
+  }
+
+  @Post('applicants')
+  createApplicant(@Body() body: Parameters<HrService['createApplicant']>[0], @Request() request: AuthenticatedRequest) {
+    return this.hrService.createApplicant(body, request.user)
+  }
+
+  @Patch('applicants/:id/status')
+  updateApplicantStatus(@Param('id', ParseIntPipe) id:number, @Body() body:{status: import('./hr.types').Applicant['status']}, @Request() request:AuthenticatedRequest) {
+    return this.hrService.updateApplicantStatus(id, body.status, request.user)
   }
 
   @Get('interviewers')
@@ -78,6 +93,16 @@ export class HrController {
     @Request() request: AuthenticatedRequest,
   ) {
     return this.hrService.decideRequest(id, body.decision, request.user, body.reason)
+  }
+
+  @Get('terminations')
+  getTerminations(@Request() request: AuthenticatedRequest) {
+    return this.hrService.getTerminations(request.user)
+  }
+
+  @Post('terminations')
+  createTermination(@Body() body: Parameters<HrService['createTermination']>[0], @Request() request: AuthenticatedRequest) {
+    return this.hrService.createTermination(body, request.user)
   }
 
   @Get('liquidaciones')

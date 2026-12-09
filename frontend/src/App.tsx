@@ -14,9 +14,15 @@ import {
   authorizeModuleAccess,
   renewContract,
   terminateContract,
+  createTermination,
+  getTerminations,
+  TerminationProcess,
+  createAbsence,
+  getAbsenceTypes,
+  getPayrolls, createPayroll, decidePayroll, PayrollRequest,
 } from './api'
 
-type Section = 'Plantilla' | 'Postulantes' | 'Licencias' | 'Vacaciones' | 'Mis vacaciones' | 'Mi Cuenta' | 'Contratos' | 'Desvinculaciones' | 'Usuarios y roles' | 'Crear empleado' | 'Crear contrato'
+type Section = 'Plantilla' | 'Postulantes' | 'Licencias' | 'Vacaciones' | 'Mis vacaciones' | 'Mi Cuenta' | 'Contratos' | 'Desvinculaciones' | 'Liquidaciones' | 'Usuarios y roles' | 'Crear empleado' | 'Crear contrato'
 
 const modules = [
   { id: 'compras', name: 'Compras', description: 'Gestiona órdenes y proveedores.', icon: '▤', color: 'coral' },
@@ -50,8 +56,9 @@ const moduleRoles: Record<string, string[]> = {
   postventa: ['JEFE_POSTVENTA', 'ANALISTA_POSTVENTA', 'ASISTENTE_POSTVENTA'],
 }
 
-function hasModuleAccess(moduleId: string, role: string) {
-  return role === 'Administrador' || (moduleRoles[moduleId] ?? []).includes(role)
+function hasModuleAccess(moduleId: string, role: string, roles:string[] = []) {
+  const assigned=roles.length?roles:[role]
+  return assigned.includes('Administrador') || (moduleRoles[moduleId] ?? []).some(item=>assigned.includes(item))
 }
 
 function getSavedRole() {
@@ -69,6 +76,10 @@ function getSavedRole() {
   }
 }
 
+function getSavedRoles():string[] {
+ try { const user=JSON.parse(localStorage.getItem('lesgo-user')||'null');return Array.isArray(user?.roles)?user.roles.filter((role:unknown)=>typeof role==='string'):[] } catch { return [] }
+}
+
 const navItems: { name: Section; icon: string; group: string }[] = [
   { name: 'Plantilla', icon: '◉', group: 'PERSONAS' },
   { name: 'Crear empleado', icon: '+', group: 'PERSONAS' },
@@ -78,6 +89,7 @@ const navItems: { name: Section; icon: string; group: string }[] = [
   { name: 'Contratos', icon: '▣', group: 'GESTIÓN' },
   { name: 'Crear contrato', icon: '+', group: 'GESTIÓN' },
   { name: 'Desvinculaciones', icon: '↗', group: 'GESTIÓN' },
+  { name: 'Liquidaciones', icon: '$', group: 'GESTIÓN' },
   { name: 'Mis vacaciones', icon: '☼', group: 'MI ESPACIO' },
   { name: 'Mi Cuenta', icon: '○', group: 'CUENTA' },
   { name: 'Usuarios y roles', icon: '♙', group: 'CUENTA' },
@@ -147,7 +159,7 @@ function App() {
 
   if (loading) return <div className="loading-screen"><span className="spinner" />Cargando espacio de trabajo…</div>
   if (!token || !dashboard) {
-    if (!token) return <LoginScreen onLogin={(newToken, userName, role) => { localStorage.setItem('lesgo-token', newToken); if (userName) localStorage.setItem('lesgo-user', JSON.stringify({ name: userName, role })); setSelectedModule(null); setToken(newToken) }} />
+    if (!token) return <LoginScreen onLogin={(newToken, userName, role, roles) => { localStorage.setItem('lesgo-token', newToken); if (userName) localStorage.setItem('lesgo-user', JSON.stringify({ name: userName, role, roles })); setSelectedModule(null); setToken(newToken) }} />
     if (selectedModule !== 'rrhh') return <ModulePicker accessError={moduleAccessError} onSelect={async (id) => {
       setModuleAccessError('')
       setLoading(true)
@@ -156,7 +168,7 @@ function App() {
         if (id === 'rrhh') { setSelectedModule(id); return }
         const destination = moduleUrls[id]
         if (!destination) throw new Error('No hay una URL configurada para este módulo')
-        window.location.assign(destination)
+        window.location.assign(`${destination}#token=${encodeURIComponent(token)}`)
       } catch (accessError) {
         setModuleAccessError(accessError instanceof Error ? accessError.message : 'No se pudo validar el acceso al módulo')
         setLoading(false)
@@ -167,16 +179,16 @@ function App() {
   }
 
   const employee = dashboard.account.employee
-  const manager = ['Administrador', 'Jefe RRHH'].includes(dashboard.account.role)
+  const manager = (dashboard.account.roles?.length?dashboard.account.roles:[dashboard.account.role]).some(role=>['Administrador','Jefe RRHH'].includes(role))
   if (employee && !employee.profileComplete) return <ProfileForm token={token} employee={employee} onSaved={() => refresh(token)} onLogout={handleLogout} />
   const pendingCount = dashboard.requests.filter((request) => request.status === 'Pendiente').length
-  const visibleNav = navItems.filter(item => manager || !['Usuarios y roles', 'Crear empleado', 'Crear contrato', 'Desvinculaciones', 'Postulantes'].includes(item.name))
+  const visibleNav = navItems.filter(item => manager || !['Usuarios y roles', 'Crear empleado', 'Crear contrato', 'Desvinculaciones', 'Liquidaciones', 'Postulantes'].includes(item.name))
   const self = dashboard.employees.find((item) => item.id === dashboard.account.employeeId)
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div className="brand"><span className="brand-mark">l</span><span>Lesgo</span></div>
+        <div className="brand" title="LesGo ERP"><span className="lesgo-logo-text">LesGo</span><span className="lesgo-logo-badge">ERP</span></div>
         <div className="workspace-switch"><span className="workspace-avatar">L</span><span><b>Lesgo Company</b><small>Workspace de empresa</small></span><span className="chevron">⌄</span></div>
         <div className="nav-list">
           {visibleNav.map((item, index) => (
@@ -195,20 +207,21 @@ function App() {
       <main className="main-area">
         <header className="topbar"><div className="breadcrumbs"><span>Recursos Humanos</span><span className="crumb-divider">/</span><b>{section}</b></div><div className="topbar-actions"><span className="today-label">{new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}</span><button className="icon-button notification-button" aria-label="Notificaciones">♧<i /></button><div className="avatar avatar-indigo small-avatar">{initials(employee?.name ?? 'AR')}</div></div></header>
         <div className="content-wrap">
-          <div className="page-heading"><div><p className="eyebrow">ESPACIO DE TRABAJO</p><h1>{section}</h1><p className="subtitle">{sectionDescription(section)}</p></div><div className="heading-actions"><span className="live-indicator"><i /> Datos de demostración</span></div></div>
+          <div className="page-heading"><div><p className="eyebrow">ESPACIO DE TRABAJO</p><h1>{section}</h1><p className="subtitle">{sectionDescription(section)}</p></div><div className="heading-actions"><span className="live-indicator"><i /> Datos de RRHH</span></div></div>
           {error && <div className="alert alert-error">{error}<button onClick={() => setError('')}>×</button></div>}
           {notice && <div className="alert alert-success">{notice}<button onClick={() => setNotice('')}>×</button></div>}
           {section === 'Plantilla' && <PeopleView employees={dashboard.employees} requests={dashboard.requests} contracts={dashboard.contracts} />}
-          {section === 'Usuarios y roles' && manager && <div className="user-admin-layout"><UserForm token={token} roles={dashboard.roles} employees={dashboard.employees} onSaved={() => refresh(token)} /><UserManagement key={dashboard.employees.filter(employee => employee.hasUser).length} token={token} roles={dashboard.roles} currentEmployeeId={dashboard.account.employeeId} onSaved={() => refresh(token)} /></div>}
+          {section === 'Usuarios y roles' && manager && <UserAdminView token={token} roles={dashboard.roles} employees={dashboard.employees} currentEmployeeId={dashboard.account.employeeId} onSaved={() => refresh(token)} />}
           {section === 'Crear empleado' && manager && <EmployeeForm token={token} onSaved={() => refresh(token)} />}
           {section === 'Crear contrato' && manager && <ContractForm token={token} employees={dashboard.employees} onSaved={() => refresh(token)} />}
           {section === 'Postulantes' && manager && <ApplicantsView token={token} />}
-          {section === 'Licencias' && <RequestsView kind="Licencia médica" requests={dashboard.requests} employees={dashboard.employees} busy={busy || !manager} onDecision={(id, decision) => runAction(() => decideRequest(token, id, decision), `Solicitud ${decision.toLowerCase()}.`)} />}
+          {section === 'Licencias' && (manager ? <RequestsView kind="Licencia médica" requests={dashboard.requests} employees={dashboard.employees} busy={busy || !manager} onDecision={(id, decision) => runAction(() => decideRequest(token, id, decision), `Solicitud ${decision.toLowerCase()}.`)} /> : <AbsenceRequestForm token={token} onSubmit={body=>runAction(()=>createAbsence(token,body),'Solicitud enviada a RRHH.')} />)}
           {section === 'Vacaciones' && <RequestsView kind="Vacaciones" requests={dashboard.requests} employees={dashboard.employees} busy={busy || !manager} onDecision={(id, decision) => runAction(() => decideRequest(token, id, decision), `Solicitud ${decision.toLowerCase()}.`)} />}
           {section === 'Mis vacaciones' && <MyVacationsView token={token} employee={self} requests={dashboard.requests} onSaved={() => refresh(token)} />}
           {section === 'Contratos' && <ContractsView contracts={dashboard.contracts} employees={dashboard.employees} busy={busy || !manager} onRenew={(id) => runAction(() => renewContract(token, id), 'Contrato renovado por un año.')} onTerminate={(id) => runAction(() => terminateContract(token, id), 'Contrato terminado anticipadamente.')} />}
           {section === 'Mi Cuenta' && <AccountView account={dashboard.account} logs={dashboard.logs} />}
-          {section === 'Desvinculaciones' && <TerminationView employees={dashboard.employees} />}
+          {section === 'Desvinculaciones' && manager && <TerminationView token={token} employees={dashboard.employees} busy={busy} onCreate={(body) => runAction(() => createTermination(token, body), 'Proceso de desvinculación registrado.')} />}
+          {section === 'Liquidaciones' && manager && <PayrollView token={token} employees={dashboard.employees} contracts={dashboard.contracts} />}
           <footer className="page-footer"><span>Lesgo People <span className="footer-dot">·</span> Gestión de talento</span><span>Panel de Recursos Humanos</span></footer>
         </div>
       </main>
@@ -222,11 +235,12 @@ function ModulePicker({ onSelect, onLogout, accessError }: { onSelect: (id: stri
   })()
   const username = savedUser?.name
   const role = getSavedRole()
+  const roles=getSavedRoles()
   return <main className="module-picker">
-    <header className="module-topbar"><div className="login-brand"><span className="brand-mark">l</span><span>Lesgo</span></div><button className="module-logout" onClick={onLogout}>Cerrar sesión <span>↪</span></button></header>
+    <header className="module-topbar"><div className="login-brand" title="LesGo ERP"><span className="lesgo-logo-text">LesGo</span><span className="lesgo-logo-badge">ERP</span></div><button className="module-logout" onClick={onLogout}>Cerrar sesión <span>↪</span></button></header>
     <section className="module-content">{accessError && <div className="alert alert-error" role="alert">{accessError}</div>}<div className="module-intro"><p className="eyebrow">PLATAFORMA LESGO</p><h1>Hola{username ? `, ${username}` : ''}.<br /><span>¿A dónde vamos hoy?</span></h1><p>Rol: <b>{role || 'Sin rol asignado'}</b>. Selecciona un módulo habilitado para continuar.</p></div>
       <div className="module-grid">{modules.map((item, index) => {
-        const allowed = hasModuleAccess(item.id, role)
+        const allowed = hasModuleAccess(item.id, role, roles)
         return <button key={item.id} className={`module-card ${allowed ? '' : 'module-card-disabled'}`} onClick={() => onSelect(item.id)} disabled={!allowed} aria-disabled={!allowed} style={{ animationDelay: `${index * 45}ms` }}><span className={`module-icon ${item.color}`}>{item.icon}</span><span className="module-card-copy"><b>{item.name}</b><small>{allowed ? item.description : 'No habilitado para tu rol.'}</small></span><span className="module-arrow">{allowed ? '↗' : '🔒'}</span></button>
       })}</div>
       <footer className="module-footer"><span>LESGO <i>·</i> PEOPLE FIRST</span><span>Un espacio para cada parte de tu negocio</span></footer>
@@ -244,6 +258,7 @@ function sectionDescription(section: Section) {
     'Mi Cuenta': 'Consulta la información de tu cuenta y perfil.',
     Contratos: 'Administra vigencias, renovaciones y alertas contractuales.',
     Desvinculaciones: 'Registro de procesos de salida y finiquitos.',
+    Liquidaciones: 'Prepara solicitudes de pago y revisa su aprobación antes de enviarlas a Finanzas.',
     'Usuarios y roles': 'Crea cuentas y administra sus roles, estado y contraseñas.',
     'Crear empleado': 'Registra los datos personales y laborales de una persona.',
     'Crear contrato': 'Asocia las condiciones de contratación a un empleado.',
@@ -251,7 +266,7 @@ function sectionDescription(section: Section) {
   return descriptions[section]
 }
 
-function LoginScreen({ onLogin }: { onLogin: (token: string, userName?: string, role?: string) => void }) {
+function LoginScreen({ onLogin }: { onLogin: (token: string, userName?: string, role?: string, roles?:string[]) => void }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -263,7 +278,7 @@ function LoginScreen({ onLogin }: { onLogin: (token: string, userName?: string, 
     setError('')
     try {
       const result = await login(username, password)
-      onLogin(result.accessToken, result.user?.username, result.user?.role)
+      onLogin(result.accessToken, result.user?.username, result.user?.role, result.user?.roles)
     } catch (loginError) {
       setError(loginError instanceof Error ? loginError.message : 'No se pudo iniciar sesión')
     } finally {
@@ -271,7 +286,7 @@ function LoginScreen({ onLogin }: { onLogin: (token: string, userName?: string, 
     }
   }
 
-  return <main className="login-layout"><div className="login-art"><div className="login-brand"><span className="brand-mark">l</span><span>Lesgo</span></div><div className="art-copy"><span className="art-tag">PERSONAS QUE HACEN</span><h1>El trabajo,<br />más humano.</h1><p>Todo lo que necesitas para cuidar y hacer crecer a tu equipo, en un solo lugar.</p></div><div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" /><div className="art-bottom">LESGO · PEOPLE FIRST</div></div><div className="login-panel"><form className="login-form" onSubmit={submit}><div className="login-symbol">✳</div><p className="eyebrow">BIENVENIDO DE NUEVO</p><h2>Inicia sesión</h2><p className="login-subtitle">Ingresa tus credenciales para acceder al espacio de RRHH.</p>{error && <div className="alert alert-error">{error}</div>}<label htmlFor="username">Correo o usuario</label><div className="input-wrap"><span>◎</span><input id="username" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" placeholder="nombre@empresa.cl" required /></div><label htmlFor="password">Contraseña</label><div className="input-wrap"><span>⌑</span><input id="password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder="Tu contraseña" required /></div><button className="primary-button login-submit" disabled={submitting}>{submitting ? 'Ingresando…' : 'Iniciar sesión'}<span>→</span></button><p className="demo-hint"><span>ⓘ</span> Entorno de prueba: usuario <b>admin</b> · contraseña <b>admin123</b></p></form><div className="login-footer">© 2026 Lesgo People <span>Privacidad&nbsp;&nbsp; · &nbsp;&nbsp;Ayuda</span></div></div></main>
+  return <main className="login-layout"><div className="login-art"><div className="login-brand" title="LesGo ERP"><span className="lesgo-logo-text">LesGo</span><span className="lesgo-logo-badge">ERP</span></div><div className="art-copy"><span className="art-tag">PERSONAS QUE HACEN</span><h1>El trabajo,<br />más humano.</h1><p>Todo lo que necesitas para cuidar y hacer crecer a tu equipo, en un solo lugar.</p></div><div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" /><div className="art-bottom">LESGO · PEOPLE FIRST</div></div><div className="login-panel"><form className="login-form" onSubmit={submit}><div className="login-symbol">✳</div><p className="eyebrow">BIENVENIDO DE NUEVO</p><h2>Inicia sesión</h2><p className="login-subtitle">Ingresa tus credenciales para acceder al espacio de RRHH.</p>{error && <div className="alert alert-error">{error}</div>}<label htmlFor="username">Correo o usuario</label><div className="input-wrap"><span>◎</span><input id="username" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" placeholder="nombre@empresa.cl" required /></div><label htmlFor="password">Contraseña</label><div className="input-wrap"><span>⌑</span><input id="password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder="Tu contraseña" required /></div><button className="primary-button login-submit" disabled={submitting}>{submitting ? 'Ingresando…' : 'Iniciar sesión'}<span>→</span></button><p className="demo-hint"><span>ⓘ</span> Entorno de prueba: usuario <b>admin</b> · contraseña <b>admin123</b></p></form><div className="login-footer">© 2026 Lesgo People <span>Privacidad&nbsp;&nbsp; · &nbsp;&nbsp;Ayuda</span></div></div></main>
 }
 
 function PeopleView({ employees, requests, contracts }: { employees: Employee[]; requests: AbsenceRequest[]; contracts: EmploymentContract[] }) {
@@ -303,6 +318,21 @@ function RequestsView({ kind, requests, employees, busy, onDecision }: { kind: '
   return <div className="data-card"><div className="data-card-heading"><div><h2>Solicitudes de {kind === 'Vacaciones' ? 'vacaciones' : 'licencias y permisos'}</h2><p>Revisa el detalle antes de tomar una decisión.</p></div><span className="soft-chip">{visible.filter((item) => item.status === 'Pendiente').length} pendientes</span></div>{visible.length ? <div className="table-scroll"><table><thead><tr><th>PERSONA</th><th>TIPO</th><th>PERÍODO</th><th>DÍAS</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead><tbody>{visible.map((item) => { const person = employees.find((employee) => employee.id === item.employeeId); return <tr key={item.id}><td><div className="table-person"><div className="avatar avatar-lilac">{initials(person?.name ?? '?')}</div><div><b>{person?.name}</b><small>{person?.department}</small></div></div></td><td>{item.type}<small className="table-secondary">{item.reason}</small></td><td>{formatDate(item.startDate)}<small className="table-secondary">hasta {formatDate(item.endDate)}</small></td><td>{item.days} días</td><td><StatusBadge status={item.status} /></td><td>{item.status === 'Pendiente' ? <div className="row-actions"><button className="approve-button" disabled={busy} onClick={() => onDecision(item.id, 'Aprobada')}>Aprobar</button><button className="reject-button" disabled={busy} onClick={() => onDecision(item.id, 'Rechazada')}>Rechazar</button></div> : <span className="muted">Resuelta</span>}</td></tr> })}</tbody></table></div> : <EmptyState title="No hay solicitudes" text="Las nuevas solicitudes aparecerán aquí." />}</div>
 }
 
+function AbsenceRequestForm({token,onSubmit}:{token:string;onSubmit:(body:object)=>Promise<void>}) {
+ const [types,setTypes]=useState<{name:string;requiresDocument:boolean}[]>([]); const [error,setError]=useState('')
+ useEffect(()=>{getAbsenceTypes(token).then(setTypes).catch(e=>setError(e instanceof Error?e.message:'No se pudieron cargar los tipos'))},[token])
+ const submit=async(event:FormEvent<HTMLFormElement>)=>{event.preventDefault();const form=event.currentTarget;const data=new FormData(form);await onSubmit({type:data.get('type'),startDate:data.get('startDate'),endDate:data.get('endDate'),reason:data.get('reason')});form.reset()}
+ return <div className="data-card"><h2>Solicitar licencia o permiso</h2><p>La solicitud quedará registrada y disponible para revisión de RRHH.</p>{error&&<div className="alert alert-error">{error}</div>}<form className="interview-form" onSubmit={event=>void submit(event)}><label>Tipo<select name="type" required defaultValue=""><option value="" disabled>Selecciona</option>{types.filter(type=>type.name!=='Vacaciones').map(type=><option key={type.name} value={type.name}>{type.name}{type.requiresDocument?' · requiere documento':''}</option>)}</select></label><label>Desde<input name="startDate" type="date" required/></label><label>Hasta<input name="endDate" type="date" required/></label><label className="interview-notes">Motivo<input name="reason" maxLength={255} required/></label><button className="primary-button" disabled={!types.length}>Enviar solicitud</button></form></div>
+}
+
+function PayrollView({token,employees,contracts}:{token:string;employees:Employee[];contracts:EmploymentContract[]}) {
+ const [rows,setRows]=useState<PayrollRequest[]>([]);const [error,setError]=useState('');const [busy,setBusy]=useState(false)
+ const load=useCallback(()=>getPayrolls(token).then(setRows).catch(e=>setError(e instanceof Error?e.message:'No se pudieron cargar las liquidaciones')),[token]);useEffect(()=>{void load()},[load])
+ const submit=async(event:FormEvent<HTMLFormElement>)=>{event.preventDefault();const form=event.currentTarget;setBusy(true);setError('');try{await createPayroll(token,Object.fromEntries(new FormData(form)));form.reset();await load()}catch(e){setError(e instanceof Error?e.message:'No se pudo crear la liquidación')}finally{setBusy(false)}}
+ const decide=async(id:number,decision:'Aprobada'|'Rechazada')=>{setBusy(true);setError('');try{await decidePayroll(token,id,decision);await load()}catch(e){setError(e instanceof Error?e.message:'No se pudo actualizar')}finally{setBusy(false)}}
+ return <div className="data-card"><div className="data-card-heading"><div><h2>Liquidaciones</h2><p>RRHH genera solicitudes aprobables; Finanzas consume las aprobadas.</p></div></div>{error&&<div className="alert alert-error">{error}</div>}<form className="interview-form" onSubmit={event=>void submit(event)}><strong>Nueva liquidación</strong><label>Empleado<select name="employeeId" required defaultValue=""><option value="" disabled>Selecciona</option>{employees.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label><label>Contrato<select name="contractId" required defaultValue=""><option value="" disabled>Selecciona</option>{contracts.filter(c=>c.status==='Vigente').map(c=><option key={c.id} value={c.id}>Contrato #{c.id} · {employees.find(e=>e.id===c.employeeId)?.name}</option>)}</select></label><label>Período<input name="period" type="month" required/></label><label>Monto líquido<input name="netAmount" type="number" min="0.01" step="0.01" required/></label><label>Fecha programada de pago<input name="scheduledPaymentDate" type="date" required/></label><button className="primary-button" disabled={busy}>Crear liquidación</button></form>{rows.length?<div className="table-scroll"><table><thead><tr><th>EMPLEADO</th><th>PERÍODO</th><th>MONTO</th><th>FECHA PAGO</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead><tbody>{rows.map(row=><tr key={row.id}><td>{employees.find(e=>e.id===row.employeeId)?.name??`Empleado #${row.employeeId}`}</td><td>{row.period}</td><td>${row.netAmount.toLocaleString('es-CL')}</td><td>{formatDate(row.scheduledPaymentDate)}</td><td><StatusBadge status={row.approvalStatus}/></td><td>{row.approvalStatus==='Pendiente'?<div className="row-actions"><button className="approve-button" disabled={busy} onClick={()=>void decide(row.id,'Aprobada')}>Aprobar</button><button className="reject-button" disabled={busy} onClick={()=>void decide(row.id,'Rechazada')}>Rechazar</button></div>:'—'}</td></tr>)}</tbody></table></div>:<EmptyState title="Sin liquidaciones" text="Las solicitudes creadas aparecerán aquí."/>}</div>
+}
+
 function MyVacationsView({ token, employee, requests, onSaved }: { token: string; employee?: Employee; requests: AbsenceRequest[]; onSaved: () => Promise<void> }) {
   if (!employee) return <div className="data-card"><EmptyState title="Sin empleado asociado" text="Tu cuenta no está vinculada a un empleado, por lo que no puedes solicitar vacaciones." /></div>
   const own = requests.filter((request) => request.employeeId === employee.id && request.type === 'Vacaciones')
@@ -321,15 +351,29 @@ function ContractsView({ contracts, employees, busy, onRenew, onTerminate }: { c
 
 function AccountView({ account, logs }: { account: DashboardData['account']; logs: AuditLog[] }) {
   const employee = account.employee
-  return <div className="account-grid"><section className="account-card account-hero"><div className="avatar avatar-indigo account-avatar">{initials(employee?.name ?? account.username)}</div><h2>{employee?.name ?? account.username}</h2><p>{employee?.jobTitle ?? account.role}</p><span className="soft-chip">Cuenta del ERP vinculada</span></section><div className="account-column"><section className="account-card"><div className="data-card-heading"><div><h2>Información de la cuenta</h2><p>Identidad de acceso asociada al perfil de empleado.</p></div></div><div className="account-fields"><AccountField label="Usuario ERP" value={account.username} /><AccountField label="Rol de acceso" value={account.role} /><AccountField label="ID de usuario" value={String(account.id)} /><AccountField label="ID de empleado asociado" value={String(account.employeeId)} /><AccountField label="Correo" value={employee?.email ?? '—'} /><AccountField label="Departamento" value={employee?.department ?? '—'} /></div></section><section className="account-card activity-card"><div className="data-card-heading"><div><h2>Actividad reciente</h2><p>Acciones atribuidas a tu usuario del ERP.</p></div></div>{logs.length ? logs.slice(0, 5).map((log) => <div className="activity-row" key={log.id}><span className="activity-dot" /><div><b>{log.action}</b><small>{log.details}</small></div><time>{new Date(log.occurredAt).toLocaleString('es-ES')}</time></div>) : <p className="activity-empty">Todavía no hay acciones registradas en esta sesión de demostración.</p>}</section></div></div>
+  return <div className="account-grid"><section className="account-card account-hero"><div className="avatar avatar-indigo account-avatar">{initials(employee?.name ?? account.username)}</div><h2>{employee?.name ?? account.username}</h2><p>{employee?.jobTitle ?? account.role}</p><span className="soft-chip">Cuenta del ERP vinculada</span></section><div className="account-column"><section className="account-card"><div className="data-card-heading"><div><h2>Información de la cuenta</h2><p>Identidad de acceso asociada al perfil de empleado.</p></div></div><div className="account-fields"><AccountField label="Usuario ERP" value={account.username} /><AccountField label="Rol de acceso" value={account.role} /><AccountField label="ID de usuario" value={String(account.id)} /><AccountField label="ID de empleado asociado" value={String(account.employeeId)} /><AccountField label="Correo" value={employee?.email ?? '—'} /><AccountField label="Departamento" value={employee?.department ?? '—'} /></div></section><section className="account-card activity-card"><div className="data-card-heading"><div><h2>Actividad reciente</h2><p>Acciones atribuidas a tu usuario del ERP.</p></div></div>{logs.length ? logs.slice(0, 5).map((log) => <div className="activity-row" key={log.id}><span className="activity-dot" /><div><b>{log.action}</b><small>{log.details}</small></div><time>{new Date(log.occurredAt).toLocaleString('es-ES')}</time></div>) : <p className="activity-empty">No hay actividad registrada todavía.</p>}</section></div></div>
 }
 
 function AccountField({ label, value }: { label: string; value: string }) {
   return <div className="account-field"><span>{label}</span><b>{value}</b></div>
 }
 
-function TerminationView({ employees }: { employees: Employee[] }) {
-  return <div className="data-card"><div className="data-card-heading"><div><h2>Procesos de desvinculación</h2><p>Registro de salidas y finiquitos del personal.</p></div><button className="primary-button" disabled title="Disponible cuando se conecte la base de datos">+ Nuevo proceso</button></div><EmptyState title="Aún no hay desvinculaciones registradas" text={`La tabla del MER está pendiente de definición. ${employees.length} empleados disponibles para iniciar un proceso cuando se conecte la base de datos.`} /></div>
+function TerminationView({ token, employees, busy, onCreate }: { token:string; employees:Employee[]; busy:boolean; onCreate:(body:object)=>Promise<void> }) {
+  const [rows, setRows] = useState<TerminationProcess[]>([])
+  const [error, setError] = useState('')
+  const load = useCallback(() => getTerminations(token).then(setRows).catch(e => setError(e instanceof Error ? e.message : 'No se pudieron cargar las desvinculaciones')), [token])
+  useEffect(() => { void load() }, [load])
+  const submit = async (event:FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); setError('')
+    const data = new FormData(event.currentTarget)
+    await onCreate({ employeeId:Number(data.get('employeeId')), contractId:data.get('contractId') ? Number(data.get('contractId')) : undefined, reason:data.get('reason'), effectiveDate:data.get('effectiveDate'), notes:data.get('notes') || undefined })
+    event.currentTarget.reset(); await load()
+  }
+  return <div className="data-card"><div className="data-card-heading"><div><h2>Procesos de desvinculación</h2><p>Registro persistente de salidas y finiquitos del personal.</p></div></div>
+    {error && <div className="alert alert-error">{error}</div>}
+    <form className="interview-form" onSubmit={event => void submit(event)}><strong>Registrar proceso</strong><label>Empleado<select name="employeeId" required defaultValue=""><option value="" disabled>Selecciona una persona</option>{employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</select></label><label>Contrato (opcional)<input name="contractId" type="number" min="1" placeholder="ID de contrato" /></label><label>Motivo<select name="reason" required defaultValue=""><option value="" disabled>Selecciona motivo</option><option>Renuncia</option><option>Término de contrato</option><option>Necesidades de la empresa</option><option>Mutuo acuerdo</option><option>Otro</option></select></label><label>Fecha efectiva<input name="effectiveDate" type="date" required /></label><label className="interview-notes">Observaciones<input name="notes" maxLength={1000} /></label><button className="primary-button" disabled={busy}>Guardar proceso</button></form>
+    {rows.length ? <div className="table-scroll"><table><thead><tr><th>EMPLEADO</th><th>MOTIVO</th><th>FECHA EFECTIVA</th><th>ESTADO</th><th>OBSERVACIONES</th></tr></thead><tbody>{rows.map(row => <tr key={row.id}><td>{row.employeeName}</td><td>{row.reason}</td><td>{formatDate(row.effectiveDate)}</td><td><StatusBadge status={row.status} /></td><td>{row.notes ?? '—'}</td></tr>)}</tbody></table></div> : <EmptyState title="Aún no hay desvinculaciones registradas" text="Los procesos guardados aparecerán en esta lista." />}
+  </div>
 }
 
 function EmptyState({ title, text }: { title: string; text: string }) {
@@ -339,6 +383,13 @@ function EmptyState({ title, text }: { title: string; text: string }) {
 function StatusBadge({ status }: { status: string }) {
   const className = status === 'Presente' || status === 'Aprobada' || status === 'Vigente' ? 'status-good' : status === 'Ausente' || status === 'Pendiente' ? 'status-warning' : status === 'Remoto' ? 'status-info' : 'status-muted'
   return <span className={`status-badge ${className}`}><i />{status}</span>
+}
+
+function UserAdminView({token,roles,employees,currentEmployeeId,onSaved}:{token:string;roles:string[];employees:Employee[];currentEmployeeId:number;onSaved:()=>Promise<void>}) {
+ const [tab,setTab]=useState<'crear'|'gestionar'>('crear')
+ return <section className="user-admin-page"><div className="user-admin-tabs" role="tablist"><button role="tab" aria-selected={tab==='crear'} className={tab==='crear'?'active':''} onClick={()=>setTab('crear')}>Crear usuario</button><button role="tab" aria-selected={tab==='gestionar'} className={tab==='gestionar'?'active':''} onClick={()=>setTab('gestionar')}>Usuarios y roles</button></div>
+ {tab==='crear'?<UserForm token={token} roles={roles} employees={employees} onSaved={onSaved}/>:<UserManagement key={employees.filter(e=>e.hasUser).length} token={token} roles={roles} currentEmployeeId={currentEmployeeId} onSaved={onSaved}/>}
+ </section>
 }
 
 export default App
