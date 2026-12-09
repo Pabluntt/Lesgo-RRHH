@@ -3,6 +3,9 @@ import { businessDays, date, email, managerRoles, rut, text } from './validation
 import { AuthenticatedUser } from '../auth/auth.types'
 import { AbsenceRequest, Applicant, ApplicantInterview, AuditLog, Employee, EmploymentContract, JobCatalogItem, PayrollRequest, TerminationProcess } from './hr.types'
 import { HrRepository } from './hr.repository'
+import { MODULE_ROLE_MAP } from './module-roles'
+
+const financeRoles = MODULE_ROLE_MAP.finanzas
 
 const today = new Date()
 const asDate = (offsetDays: number) => {
@@ -234,6 +237,32 @@ export class HrService {
     const payroll = await this.repository.decidePayroll(id, decision === 'Aprobada' ? 'aprobada' : 'rechazada', user.source === 'db' ? user.employeeId : null)
     this.addLog(user, `${decision} liquidación`, `Liquidación #${id}`)
     return payroll
+  }
+
+  // Temporal con JWT: pasará a module-api (clave de Finanzas) cuando esa integración esté lista.
+  async recordFinancialResult(id: number, body: { eventId: string; payrollId: number; financialOperationId: string; status: string; paidAmount?: number; executionDate?: string; financialMovementId?: string; rejectionReason?: string }, user: AuthenticatedUser) {
+    const allowed = ['Administrador', ...financeRoles]
+    if (!allowed.some(role => role === user.role || user.roles?.includes(role))) throw new ForbiddenException('Se requiere un rol de Finanzas')
+    if (Number(body.payrollId) !== id) throw new BadRequestException('El ID de liquidación no coincide con la ruta')
+    const status = typeof body.status === 'string' ? body.status.toLowerCase() : ''
+    if (status !== 'pendiente' && status !== 'autorizada' && status !== 'rechazada') throw new BadRequestException('Estado inválido: usa pendiente, autorizada o rechazada')
+    const data = {
+      eventId: text(body.eventId, 'ID del evento'),
+      financialOperationId: text(body.financialOperationId, 'ID de operación financiera'),
+      status: status as 'pendiente' | 'autorizada' | 'rechazada',
+      paidAmount: body.paidAmount === undefined || body.paidAmount === null ? undefined : Number(body.paidAmount),
+      executionDate: body.executionDate ? date(body.executionDate) : undefined,
+      financialMovementId: body.financialMovementId ? text(body.financialMovementId, 'ID de movimiento financiero') : undefined,
+      rejectionReason: body.rejectionReason ? text(body.rejectionReason, 'Motivo de rechazo', 255) : undefined,
+    }
+    if (data.paidAmount !== undefined && (!Number.isFinite(data.paidAmount) || data.paidAmount <= 0 || data.paidAmount >= 1e8)) throw new BadRequestException('El monto del egreso debe ser mayor que cero y menor que 100.000.000')
+    if (status === 'autorizada' && data.paidAmount === undefined) throw new BadRequestException('Indica el monto del egreso para un pago autorizado')
+    if (status === 'rechazada' && !data.rejectionReason) throw new BadRequestException('Indica el motivo de rechazo')
+    if (status !== 'rechazada' && data.rejectionReason) throw new BadRequestException('El motivo de rechazo solo aplica a pagos rechazados')
+    if (status !== 'autorizada' && (data.executionDate || data.financialMovementId)) throw new BadRequestException('La fecha de ejecución y el movimiento solo aplican a pagos autorizados')
+    const result = await this.repository.recordFinancialResult(id, data, user.source === 'db' ? user.employeeId : null)
+    if (!result.duplicate) this.addLog(user, 'Registró resultado financiero', `Liquidación #${id}: ${status} (evento ${data.eventId})`)
+    return result
   }
 
   async decideRequest(id: number, decision: 'Aprobada' | 'Rechazada', user: AuthenticatedUser, reason?: string) {

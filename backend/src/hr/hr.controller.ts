@@ -124,6 +124,15 @@ export class HrController {
     return this.hrService.decidePayroll(id, body.decision, request.user)
   }
 
+  @Post('liquidaciones/:id/resultado-financiero')
+  recordFinancialResult(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: Parameters<HrService['recordFinancialResult']>[1],
+    @Request() request: AuthenticatedRequest,
+  ) {
+    return this.hrService.recordFinancialResult(id, body, request.user)
+  }
+
   @Post('contracts/:id/renew')
   renewContract(@Param('id', ParseIntPipe) id: number, @Request() request: AuthenticatedRequest) {
     return this.hrService.renewContract(id, request.user)

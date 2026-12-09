@@ -487,6 +487,40 @@ export class HrRepository {
     })
   }
 
+  // Resultado que notifica Finanzas. Un evento repetido devuelve el estado actual sin volver a aplicarlo.
+  async recordFinancialResult(id: number, data: { eventId: string; financialOperationId: string; status: 'pendiente' | 'autorizada' | 'rechazada'; paidAmount?: number; executionDate?: string; financialMovementId?: string; rejectionReason?: string }, actorId: number | null) {
+    return this.db.transaction(async client => {
+      const [current] = (await client.query<{ estado_aprobacion: string; estado_autorizacion_financiera: string | null }>(
+        'SELECT estado_aprobacion, estado_autorizacion_financiera FROM rrhh.liquidacion WHERE id_liquidacion = $1 FOR UPDATE', [id])).rows
+      if (!current) throw new NotFoundException('Liquidación no encontrada')
+
+      const inserted = await client.query(
+        `INSERT INTO rrhh.liquidacion_evento_financiero (id_evento, id_liquidacion)
+         VALUES ($1, $2) ON CONFLICT (id_evento) DO NOTHING`, [data.eventId, id])
+      if (!inserted.rowCount) {
+        const [previous] = (await client.query<{ id_liquidacion: number }>(
+          'SELECT id_liquidacion FROM rrhh.liquidacion_evento_financiero WHERE id_evento = $1', [data.eventId])).rows
+        if (previous.id_liquidacion !== id) throw new ConflictException('El ID de evento ya se usó para otra liquidación')
+        const [row] = (await client.query<PayrollRow>(`SELECT ${payrollColumns} FROM rrhh.liquidacion WHERE id_liquidacion = $1`, [id])).rows
+        return { duplicate: true, payroll: toPayroll(row) }
+      }
+
+      if (current.estado_aprobacion !== 'aprobada') throw new BadRequestException('Solo se puede registrar el resultado de liquidaciones aprobadas por RRHH')
+      // pendiente → cualquier estado; autorizada → autorizada (p. ej. al ejecutarse el pago); rechazada es final.
+      const previousStatus = current.estado_autorizacion_financiera
+      if (previousStatus === 'rechazada') throw new ConflictException('La liquidación ya fue rechazada por Finanzas')
+      if (previousStatus === 'autorizada' && data.status !== 'autorizada') throw new ConflictException('La liquidación ya fue autorizada por Finanzas')
+
+      const [row] = (await client.query<PayrollRow>(
+        `UPDATE rrhh.liquidacion SET id_operacion_financiera = $2, estado_autorizacion_financiera = $3, monto_pagado = $4,
+           fecha_ejecucion_pago = $5, id_movimiento_financiero = $6, motivo_rechazo = $7
+         WHERE id_liquidacion = $1 RETURNING ${payrollColumns}`,
+        [id, data.financialOperationId, data.status, data.paidAmount ?? null, data.executionDate ?? null, data.financialMovementId ?? null, data.rejectionReason ?? null])).rows
+      await audit(client, actorId, 'UPDATE', 'liquidacion', id, { id_evento: data.eventId, estado_autorizacion_financiera: data.status })
+      return { duplicate: false, payroll: toPayroll(row) }
+    })
+  }
+
   async completeProfile(employeeId: number, data: { phone: string; address: string; birthDate: string }) {
     await this.db.transaction(async client => {
       const result = await client.query('UPDATE rrhh.empleado SET telefono = $2, direccion = $3, fecha_nacimiento = $4 WHERE id_empleado = $1',
