@@ -1,5 +1,6 @@
-import { FormEvent, Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { Applicant, createApplicant, getApplicants, getInterviewers, Interviewer, scheduleApplicantInterview, updateApplicantStatus } from './api'
+import Pagination, { paginate } from './Pagination'
 
 const applicantStates: Applicant['status'][] = ['Recibido', 'En revisión', 'Entrevista', 'Seleccionado', 'Rechazado']
 
@@ -24,9 +25,12 @@ export default function ApplicantsView({ token }: { token: string }) {
   const [query, setQuery] = useState('')
   const [stateFilter, setStateFilter] = useState('Todos')
   const [positionFilter, setPositionFilter] = useState('Todos')
-  const [interviewingId, setInterviewingId] = useState<number | null>(null)
+  const [interviewing, setInterviewing] = useState<Applicant | null>(null)
+  const [scheduleError, setScheduleError] = useState('')
+  const [page, setPage] = useState(1)
   const [saving, setSaving] = useState(false)
   const createDialog = useRef<HTMLDialogElement>(null)
+  const scheduleDialog = useRef<HTMLDialogElement>(null)
   const [createError, setCreateError] = useState('')
 
   async function loadApplicants() {
@@ -54,22 +58,30 @@ export default function ApplicantsView({ token }: { token: string }) {
       && (stateFilter === 'Todos' || applicant.status === stateFilter)
       && (positionFilter === 'Todos' || applicant.position === positionFilter)
   })
+  const { pageItems: pageApplicants } = paginate(filtered, page)
 
-  async function schedule(event: FormEvent<HTMLFormElement>, applicantId: number) {
+  function openSchedule(applicant: Applicant) {
+    setInterviewing(applicant)
+    setScheduleError('')
+    scheduleDialog.current?.showModal()
+  }
+
+  async function schedule(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!interviewing) return
     const form = event.currentTarget
     const values = Object.fromEntries(new FormData(form))
     values.scheduledAt = new Date(String(values.scheduledAt)).toISOString()
     setSaving(true)
-    setError('')
+    setScheduleError('')
     setNotice('')
     try {
-      await scheduleApplicantInterview(token, applicantId, values)
+      await scheduleApplicantInterview(token, interviewing.id, values)
       await loadApplicants()
-      setInterviewingId(null)
+      scheduleDialog.current?.close()
       setNotice('Entrevista agendada correctamente.')
-    } catch (scheduleError) {
-      setError(scheduleError instanceof Error ? `Error: ${scheduleError.message}` : 'Error: no se pudo agendar la entrevista.')
+    } catch (e) {
+      setScheduleError(e instanceof Error ? e.message : 'No se pudo agendar la entrevista.')
     } finally {
       setSaving(false)
     }
@@ -112,10 +124,26 @@ export default function ApplicantsView({ token }: { token: string }) {
           <button className="reject-button" type="button" disabled={saving} onClick={() => createDialog.current?.close()}>Cancelar</button>
         </form>
       </dialog>
+      <dialog ref={scheduleDialog} className="vacation-dialog" aria-labelledby="interview-create-title" onClose={() => setInterviewing(null)}>
+        {interviewing && <form key={interviewing.id} className="people-form" onSubmit={event => void schedule(event)}>
+          <h2 id="interview-create-title">Agendar entrevista</h2>
+          <p>Con {interviewing.name} {interviewing.surname} · {interviewing.position}</p>
+          <div className="form-fields-grid">
+            <label>Fecha y hora<input name="scheduledAt" type="datetime-local" min={currentLocalDateTime()} required /></label>
+            <label>Etapa<select name="type" defaultValue="Inicial"><option>Inicial</option><option>Técnica</option><option>Final</option></select></label>
+            <label>Entrevistador<select name="interviewerId" required defaultValue=""><option value="" disabled>Selecciona un empleado</option>{interviewers.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
+            <label>Modalidad<select name="modality" defaultValue="Remota"><option>Remota</option><option>Presencial</option></select></label>
+            <label className="form-field-wide">Notas<input name="notes" maxLength={1000} placeholder="Opcional" /></label>
+          </div>
+          {scheduleError && <p role="alert" className="alert alert-error">{scheduleError}</p>}
+          <button className="primary-button" disabled={saving}>{saving ? 'Guardando…' : 'Guardar entrevista'}</button>
+          <button className="reject-button" type="button" disabled={saving} onClick={() => scheduleDialog.current?.close()}>Cancelar</button>
+        </form>}
+      </dialog>
       <div className="applicant-filters">
-        <label>Buscar<input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Nombre o correo" /></label>
-        <label>Estado<select value={stateFilter} onChange={event => setStateFilter(event.target.value)}><option>Todos</option>{applicantStates.map(state => <option key={state}>{state}</option>)}</select></label>
-        <label>Cargo<select value={positionFilter} onChange={event => setPositionFilter(event.target.value)}><option>Todos</option>{positions.map(position => <option key={position}>{position}</option>)}</select></label>
+        <label>Buscar<input type="search" value={query} onChange={event => { setQuery(event.target.value); setPage(1) }} placeholder="Nombre o correo" /></label>
+        <label>Estado<select value={stateFilter} onChange={event => { setStateFilter(event.target.value); setPage(1) }}><option>Todos</option>{applicantStates.map(state => <option key={state}>{state}</option>)}</select></label>
+        <label>Cargo<select value={positionFilter} onChange={event => { setPositionFilter(event.target.value); setPage(1) }}><option>Todos</option>{positions.map(position => <option key={position}>{position}</option>)}</select></label>
         <span className="applicant-result-count">{filtered.length} resultados</span>
       </div>
       {error && <div role="alert" className="alert alert-error applicants-alert">{error}<button onClick={() => setError('')}>×</button></div>}
@@ -123,28 +151,18 @@ export default function ApplicantsView({ token }: { token: string }) {
       {!loading && interviewers.length === 0 && <div role="status" className="alert applicants-alert">No hay empleados activos disponibles para asignar como entrevistadores.</div>}
       {loading ? <div className="applicants-loading"><span className="spinner" /> Cargando postulantes…</div>
         : filtered.length === 0 ? <div className="empty-state"><span className="empty-icon">⌕</span><h3>{applicants.length ? 'No hay coincidencias' : 'Aún no hay postulantes'}</h3><p>{applicants.length ? 'Prueba con otros filtros.' : 'Cuando se registren postulaciones, aparecerán en esta lista.'}</p></div>
-          : <div className="table-scroll"><table className="applicants-table"><thead><tr><th>POSTULANTE</th><th>CARGO</th><th>FECHA DE POSTULACIÓN</th><th>ESTADO</th><th>ENTREVISTA PRÓXIMA</th><th>ACCIÓN</th></tr></thead><tbody>{filtered.map(applicant => {
+          : <div className="table-scroll"><table className="applicants-table"><thead><tr><th>POSTULANTE</th><th>CARGO</th><th>FECHA DE POSTULACIÓN</th><th>ESTADO</th><th>ENTREVISTA PRÓXIMA</th><th>ACCIÓN</th></tr></thead><tbody>{pageApplicants.map(applicant => {
             const nextInterview = applicant.interviews.find(interview => interview.status === 'Programada' && Date.parse(interview.scheduledAt) >= Date.now())
             const closed = applicant.status === 'Seleccionado' || applicant.status === 'Rechazado'
-            return <Fragment key={applicant.id}>
-              <tr key={applicant.id}>
+            return <tr key={applicant.id}>
                 <td><div className="applicant-person"><div className="avatar avatar-lilac">{`${applicant.name[0] ?? ''}${applicant.surname[0] ?? ''}`.toUpperCase()}</div><div><b>{applicant.name} {applicant.surname}</b><small>{applicant.email}{applicant.phone ? ` · ${applicant.phone}` : ''}</small></div></div></td>
                 <td>{applicant.position}</td><td>{formatDate(applicant.appliedAt)}</td>
                 <td><select aria-label={`Estado de ${applicant.name}`} value={applicant.status} disabled={saving} onChange={event=>void changeStatus(applicant.id,event.target.value as Applicant['status'])}>{applicantStates.map(status=><option key={status}>{status}</option>)}</select></td>
                 <td>{nextInterview ? <><b>{formatDateTime(nextInterview.scheduledAt)}</b><small className="table-secondary">{nextInterview.type} · {nextInterview.interviewer}</small></> : <span className="muted">Sin entrevista</span>}</td>
-                <td><button className="approve-button" disabled={closed || interviewers.length === 0} onClick={() => { setInterviewingId(interviewingId === applicant.id ? null : applicant.id); setError('') }}>{interviewingId === applicant.id ? 'Cancelar' : '＋ Agendar'}</button></td>
+                <td><button className="approve-button" disabled={closed || interviewers.length === 0} onClick={() => openSchedule(applicant)}>＋ Agendar</button></td>
               </tr>
-              {interviewingId === applicant.id && <tr key={`${applicant.id}-form`}><td colSpan={6}><form className="interview-form" onSubmit={event => void schedule(event, applicant.id)}>
-                <strong>Agendar entrevista con {applicant.name}</strong>
-                <label>Fecha y hora<input name="scheduledAt" type="datetime-local" min={currentLocalDateTime()} required /></label>
-                <label>Etapa<select name="type" defaultValue="Inicial"><option>Inicial</option><option>Técnica</option><option>Final</option></select></label>
-                <label>Entrevistador<select name="interviewerId" required defaultValue=""><option value="" disabled>Selecciona un empleado</option>{interviewers.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
-                <label>Modalidad<select name="modality" defaultValue="Remota"><option>Remota</option><option>Presencial</option></select></label>
-                <label className="interview-notes">Notas<input name="notes" maxLength={1000} placeholder="Opcional" /></label>
-                <button className="primary-button" disabled={saving}>{saving ? 'Guardando…' : 'Guardar entrevista'}</button>
-              </form></td></tr>}
-            </Fragment>
           })}</tbody></table></div>}
+      {!loading && filtered.length > 0 && <Pagination total={filtered.length} page={page} onChange={setPage} />}
     </div>
   </section>
 }

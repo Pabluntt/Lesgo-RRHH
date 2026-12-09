@@ -285,7 +285,7 @@ td { padding: 12px 15px; border-top: 1px solid #f1eff4; color: #5e5a6d; font-siz
 .applicant-filters input, .applicant-filters select, .interview-form input, .interview-form select { min-width: 0; width: 100%; height: 36px; padding: 0 10px; border: 1px solid #e7e2e1; border-radius: 7px; color: #3b373a; background: #fff; font: inherit; font-size: 11px; }
 .applicant-result-count { padding: 0 0 10px; color: var(--text-muted); font-size: 10px; white-space: nowrap; }
 .applicants-alert { margin: 0 20px 14px; }
-.applicants-loading { display: flex; min-height: 190px; align-items: center; justify-content: center; gap: 9px; color: var(--text-soft); font-size: 11px; }
+.applicants-loading, .table-loading { display: flex; min-height: 190px; align-items: center; justify-content: center; gap: 9px; color: var(--text-soft); font-size: 11px; }
 .applicants-table { min-width: 940px; }
 .applicants-table th { padding-top: 13px; padding-bottom: 13px; }
 .applicant-person { display: flex; align-items: center; gap: 9px; }
@@ -366,14 +366,17 @@ td { font-size: 12px; padding-top: 14px; padding-bottom: 14px; }
 .user-admin-layout { display: grid; grid-template-columns: minmax(270px, .75fr) minmax(0, 1.5fr); align-items: start; gap: 18px; }
 .user-admin-layout > .people-form { width: 100%; max-width: none; }
  .user-admin-page { display:grid; gap:16px; }
- .user-admin-tabs { display:flex; gap:8px; padding:5px; width:max-content; max-width:100%; border:1px solid var(--border,#e7e8ee); border-radius:12px; background:#f7f8fb; }
- .user-admin-tabs button { border:0; border-radius:9px; padding:10px 16px; color:#667085; background:transparent; font:inherit; cursor:pointer; }
- .user-admin-tabs button.active { color:#292b3c; background:#fff; box-shadow:0 1px 4px #1d234010; font-weight:650; }
- .role-filter-row { display:flex; align-items:end; flex-wrap:wrap; gap:16px; margin:14px 0; }
- .module-role-filter { display:grid; gap:6px; min-width:240px; }
- .assigned-filter { display:flex; align-items:center; gap:8px; padding:10px 0; }
+ .user-admin-tabs { display:flex; gap:4px; padding:4px; width:max-content; max-width:100%; border:1px solid var(--line); border-radius:10px; background:#fff; box-shadow:0 2px 5px var(--shadow-soft); }
+ .user-admin-tabs button { border:0; border-radius:7px; padding:8px 14px; color:var(--text-soft); background:transparent; font:inherit; font-size:12px; font-weight:600; cursor:pointer; transition:background .15s, color .15s; }
+ .user-admin-tabs button:hover:not(.active) { background:#faf9fc; }
+ .user-admin-tabs button.active { color:var(--brand-red-deep); background:var(--brand-red-soft); }
+ .user-filters { display:flex; align-items:end; flex-wrap:wrap; gap:16px; padding:0 20px 16px; }
+ .user-filters label { display:grid; gap:6px; min-width:240px; color:#5d5860; font-size:10px; font-weight:600; }
+ .user-filters select { height:36px; padding:0 10px; border:1px solid #e7e2e1; border-radius:7px; color:#3b373a; background:#fff; font:inherit; font-size:11px; }
+ .user-filters .user-filter-check { display:flex; align-items:center; gap:8px; min-width:0; height:36px; font-size:11px; font-weight:500; cursor:pointer; }
+ .user-filters .user-filter-check input { accent-color:var(--brand-red); }
  .role-chip-list { display:flex; flex-wrap:wrap; gap:5px; }
- .role-chip-list small { border-radius:20px; padding:4px 8px; background:#f0efff; color:#5141a6; }
+ .role-chip-list small { border-radius:20px; padding:5px 9px; background:#f0eff3; color:#5e5a6d; font-size:10px; font-weight:580; }
  .contract-role-picker { display:grid; gap:12px; margin:16px 0; padding:18px; border:1px solid #e7e8ee; border-radius:14px; }
  .cargo-assignment { display:grid; gap:10px; margin:0; padding:14px; border:1px solid #e7e8ee; border-radius:12px; }
  .cargo-assignment .cargo-select { display:flex; align-items:center; gap:10px; }
@@ -383,7 +386,18 @@ td { font-size: 12px; padding-top: 14px; padding-bottom: 14px; }
 .user-management-alert { margin: 0 18px 12px; }
 .user-management-empty { margin: 0; padding: 20px; color: var(--text-muted); font-size: 12px; }
 .users-table { min-width: 900px; }
-.users-table td select, .users-table td input { width: 100%; min-width: 135px; padding: 8px 9px; border: 1px solid var(--line); border-radius: 7px; color: #45414a; background: #fff; font: inherit; font-size: 10px; }
+.applicants-table td select { min-width: 130px; height: 34px; padding: 0 10px; border: 1px solid #e7e2e1; border-radius: 7px; color: #3b373a; background: #fff; font: inherit; font-size: 11px; }
+.users-table td select, .users-table td input { width: 100%; min-width: 135px; height: 34px; padding: 0 10px; border: 1px solid #e7e2e1; border-radius: 7px; color: #3b373a; background: #fff; font: inherit; font-size: 11px; }
 .users-table td input { min-width: 155px; }
-.user-save-button { padding: 8px 10px; white-space: nowrap; }
+.users-table td input::placeholder { color: #b4b1bc; }
+.users-table td select:focus, .users-table td input:focus, .user-filters select:focus { outline: none; border-color: var(--brand-red); box-shadow: 0 0 0 3px rgba(237,61,61,.12); }
+.user-save-button { padding: 8px 12px; border: 0; border-radius: 7px; color: #2f8d61; background: #eaf7ef; font: inherit; font-size: 11px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background .15s; }
+.user-save-button:hover:not(:disabled) { background: #d9f0e2; }
+.user-save-button:disabled { color: #b4b1bc; background: #f4f3f6; cursor: default; }
+.table-pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; border-top: 1px solid #f1eff4; color: var(--text-muted); font-size: 11px; }
+.pagination-buttons { display: flex; gap: 4px; }
+.pagination-buttons button { min-width: 30px; height: 30px; padding: 0 8px; border: 1px solid #e7e2e1; border-radius: 7px; color: var(--text-soft); background: #fff; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+.pagination-buttons button:hover:not(:disabled):not(.active) { background: #faf9fc; }
+.pagination-buttons button.active { border-color: var(--brand-red); color: #fff; background: var(--brand-red); }
+.pagination-buttons button:disabled { color: #c9c6d0; cursor: default; }
 @media (max-width: 1050px) { .user-admin-layout { grid-template-columns: 1fr; } }
