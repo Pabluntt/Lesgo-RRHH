@@ -241,8 +241,8 @@ export class HrRepository {
   }
 
   async findLogin(email: string) {
-    const [row] = await this.db.query<{ id_empleado: number; password_hash: string; estado: string; rol: string | null; roles:string[] }>(
-      `SELECT u.id_empleado, u.password_hash, u.estado, ${roleSubquery} AS rol,
+    const [row] = await this.db.query<{ id_empleado: number; password_hash: string; estado: string; employee_status: string; rol: string | null; roles:string[] }>(
+      `SELECT u.id_empleado, u.password_hash, u.estado, e.estado AS employee_status, ${roleSubquery} AS rol,
        COALESCE(array_agg(DISTINCT r.nombre) FILTER(WHERE r.nombre IS NOT NULL),'{}') AS roles
        FROM rrhh.usuario u JOIN rrhh.empleado e USING (id_empleado) LEFT JOIN rrhh.empleado_rol er ON er.id_empleado=e.id_empleado LEFT JOIN rrhh.rol r USING(id_rol)
        WHERE lower(e.email) = $1 GROUP BY u.id_empleado,e.id_empleado,u.password_hash,u.estado`, [email])
@@ -256,8 +256,8 @@ export class HrRepository {
   }
 
   async findAccount(employeeId: number) {
-    const [row] = await this.db.query<{ email: string; estado: string; rol: string | null; roles:string[] }>(
-      `SELECT e.email, u.estado, ${roleSubquery} AS rol, COALESCE(array_agg(DISTINCT r.nombre) FILTER(WHERE r.nombre IS NOT NULL),'{}') AS roles
+    const [row] = await this.db.query<{ email: string; estado: string; employee_status: string; rol: string | null; roles:string[] }>(
+      `SELECT e.email, u.estado, e.estado AS employee_status, ${roleSubquery} AS rol, COALESCE(array_agg(DISTINCT r.nombre) FILTER(WHERE r.nombre IS NOT NULL),'{}') AS roles
        FROM rrhh.usuario u JOIN rrhh.empleado e USING (id_empleado) LEFT JOIN rrhh.empleado_rol er ON er.id_empleado=e.id_empleado LEFT JOIN rrhh.rol r USING(id_rol)
        WHERE u.id_empleado = $1 GROUP BY u.id_empleado,e.id_empleado,e.email,u.estado`, [employeeId])
     return row
@@ -321,9 +321,25 @@ export class HrRepository {
   }
 
   async contracts(): Promise<EmploymentContract[]> {
-    const rows = await this.db.query<{ id_contrato: number; id_empleado: number; fecha_inicio: string; fecha_fin: string | null; tipo_contrato: string; sueldo_base: string | number; estado: string }>(
-      'SELECT id_contrato, id_empleado, fecha_inicio, fecha_fin, tipo_contrato, sueldo_base, estado FROM rrhh.contrato ORDER BY fecha_inicio DESC')
-    return rows.map(row => ({ id: row.id_contrato, employeeId: row.id_empleado, startDate: row.fecha_inicio, endDate: row.fecha_fin ?? undefined, type: row.tipo_contrato, salary: Number(row.sueldo_base), status: row.estado === 'activo' ? 'Vigente' : 'Terminado' }))
+    const rows = await this.db.query<{ id_contrato: number; id_empleado: number; fecha_inicio: string; fecha_fin: string | null; tipo_contrato: string; sueldo_base: string | number; estado: string; module_codes: string[] }>(
+      `SELECT c.id_contrato, c.id_empleado, c.fecha_inicio, c.fecha_fin, c.tipo_contrato, c.sueldo_base, c.estado,
+         COALESCE(array_agg(DISTINCT CASE
+           WHEN d.nombre ILIKE '%postventa%' THEN 'postventa'
+           WHEN d.nombre ILIKE '%compra%' THEN 'compras'
+           WHEN d.nombre ILIKE '%inventario%' THEN 'inventario'
+           WHEN d.nombre ILIKE '%venta%' THEN 'ventas'
+           WHEN d.nombre ILIKE '%crm%' THEN 'crm'
+           WHEN d.nombre ILIKE '%humano%' THEN 'rrhh'
+           WHEN d.nombre ILIKE '%log%' THEN 'logistica'
+           WHEN d.nombre ILIKE '%finanz%' THEN 'finanzas'
+           ELSE 'otros' END) FILTER (WHERE d.id_departamento IS NOT NULL), ARRAY[]::text[]) AS module_codes
+       FROM rrhh.contrato c
+       LEFT JOIN rrhh.contrato_cargo cc USING (id_contrato)
+       LEFT JOIN rrhh.cargo ca USING (id_cargo)
+       LEFT JOIN rrhh.departamento d USING (id_departamento)
+       GROUP BY c.id_contrato
+       ORDER BY c.fecha_inicio DESC`)
+    return rows.map(row => ({ id: row.id_contrato, employeeId: row.id_empleado, startDate: row.fecha_inicio, endDate: row.fecha_fin ?? undefined, type: row.tipo_contrato, salary: Number(row.sueldo_base), moduleCodes: row.module_codes ?? [], status: row.estado === 'activo' ? 'Vigente' : 'Terminado' }))
   }
 
   async jobCatalog(module?:string):Promise<JobCatalogItem[]> {
@@ -371,6 +387,10 @@ export class HrRepository {
 
   async updateApplicantStatus(id:number, status:Applicant['status'], actorId:number|null) {
     return this.db.transaction(async client => {
+      const [existing] = (await client.query<{ estado: Applicant['status'] }>(
+        'SELECT estado FROM rrhh.postulante WHERE id_postulante = $1 FOR UPDATE', [id])).rows
+      if (!existing) throw new NotFoundException('No se encontró al postulante')
+      if (existing.estado === 'Contratado') throw new BadRequestException('El estado de un postulante contratado no se puede cambiar')
       const [row] = (await client.query<ApplicantRow>(
         `UPDATE rrhh.postulante SET estado=$2 WHERE id_postulante=$1
          RETURNING id_postulante,nombre,apellido,email,telefono,cargo_postulado,fecha_postulacion,estado,observaciones`, [id,status])).rows
@@ -549,6 +569,29 @@ export class HrRepository {
       await audit(client, actorId, 'CREATE', 'empleado', row.id_empleado, { id_empleado: row.id_empleado, ...data })
       return row.id_empleado
     })
+  }
+
+  async createEmployeeFromApplicant(applicantId: number, data: { email: string; name: string; surname: string; rut: string; phone?: string; address?: string; birthDate?: string; hireDate: string }, actorId: number | null) {
+    try {
+      return await this.db.transaction(async client => {
+        const [applicant] = (await client.query<{ estado: string }>(
+          'SELECT estado FROM rrhh.postulante WHERE id_postulante=$1 FOR UPDATE', [applicantId])).rows
+        if (!applicant) throw new NotFoundException('No se encontró al postulante')
+        if (applicant.estado !== 'Seleccionado') throw new BadRequestException('Solo se puede crear un empleado desde un postulante con estado Seleccionado')
+        if ((await client.query('SELECT 1 FROM rrhh.empleado WHERE rut=$1 OR lower(email)=lower($2)', [data.rut,data.email])).rowCount) throw new ConflictException('Ya existe un empleado con ese RUT o correo')
+        const [row] = (await client.query<{ id_empleado: number }>(
+          `INSERT INTO rrhh.empleado (rut,nombre,apellido,email,telefono,direccion,fecha_nacimiento,fecha_ingreso)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id_empleado`,
+          [data.rut,data.name,data.surname,data.email,data.phone ?? null,data.address ?? null,data.birthDate ?? null,data.hireDate])).rows
+        await client.query("UPDATE rrhh.postulante SET estado='Contratado' WHERE id_postulante=$1", [applicantId])
+        await audit(client, actorId, 'CREATE', 'empleado', row.id_empleado, { ...data, postulanteId: applicantId })
+        await audit(client, actorId, 'UPDATE', 'postulante', applicantId, { estado_anterior: 'Seleccionado', estado: 'Contratado', id_empleado_creado: row.id_empleado })
+        return row.id_empleado
+      })
+    } catch (error) {
+      if ((error as {code?:string}).code === '23505') throw new ConflictException('Ya existe un empleado con ese RUT o correo')
+      throw error
+    }
   }
 
   async createUser(data: { employeeId: number; passwordHash: string; role: string }, actorId: number | null) {

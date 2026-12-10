@@ -25,9 +25,12 @@ export class AuthService {
   assertModuleAccess(moduleId: string, user: AuthenticatedUser) {
     const roles = Object.prototype.hasOwnProperty.call(MODULE_ROLE_MAP, moduleId) ? MODULE_ROLE_MAP[moduleId] : undefined
     if (!roles) throw new BadRequestException('Módulo inválido')
-    // Toda cuenta de empleado activa puede entrar a RRHH para sus gestiones personales.
+    // RRHH conserva el acceso personal incluso para cuentas inactivas.
     if (moduleId === 'rrhh') return { moduleId, allowed: true }
     const assignedRoles=user.roles?.length?user.roles:[user.role]
+    if (user.inactive && !assignedRoles.includes('Administrador')) {
+      throw new ForbiddenException('Tu usuario está inactivo y solo puede acceder a sus gestiones personales en RRHH')
+    }
     if (!assignedRoles.includes('Administrador') && !roles.some(role=>assignedRoles.includes(role))) {
       throw new ForbiddenException('Tu rol no tiene acceso a este módulo')
     }
@@ -142,9 +145,18 @@ export class AuthService {
       if (account) await this.repository.recordLogin(account.id_empleado, false)
       throw new UnauthorizedException('Usuario o contraseña incorrectos')
     }
-    if (account.estado !== 'activo') throw new UnauthorizedException('La cuenta no está activa')
+    if (account.estado === 'bloqueado') throw new UnauthorizedException('La cuenta está bloqueada')
     await this.repository.recordLogin(account.id_empleado, true)
-    return { id: account.id_empleado, username: email, role: account.rol ?? 'Sin rol', roles:account.roles, employeeId: account.id_empleado, source: 'db' }
+    const isAdmin = account.roles.includes('Administrador') || account.rol === 'Administrador'
+    return {
+      id: account.id_empleado,
+      username: email,
+      role: account.rol ?? 'Sin rol',
+      roles: account.roles,
+      employeeId: account.id_empleado,
+      inactive: !isAdmin && (account.estado !== 'activo' || account.employee_status !== 'activo'),
+      source: 'db',
+    }
   }
 
   async verifyToken(token: string): Promise<AuthenticatedUser> {
@@ -157,8 +169,17 @@ export class AuthService {
     if (payload.source === 'db') {
       // Se relee la cuenta para reflejar bloqueos o cambios de rol hechos en la BD.
       const account = await this.repository.findAccount(payload.sub)
-      if (!account || account.estado !== 'activo') throw new UnauthorizedException('Sesión inválida o expirada')
-      return { id: payload.sub, username: account.email, role: account.rol ?? 'Sin rol', roles:account.roles, employeeId: payload.sub, source: 'db' }
+      if (!account || account.estado === 'bloqueado') throw new UnauthorizedException('Sesión inválida o expirada')
+      const isAdmin = account.roles.includes('Administrador') || account.rol === 'Administrador'
+      return {
+        id: payload.sub,
+        username: account.email,
+        role: account.rol ?? 'Sin rol',
+        roles: account.roles,
+        employeeId: payload.sub,
+        inactive: !isAdmin && (account.estado !== 'activo' || account.employee_status !== 'activo'),
+        source: 'db',
+      }
     }
     const account = demoUsers.find((user) => user.id === payload.sub)
     if (!account) throw new UnauthorizedException('Sesión inválida o expirada')

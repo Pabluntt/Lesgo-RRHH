@@ -32,6 +32,11 @@ export class HrController {
     return this.hrService.createEmployee(body, request.user)
   }
 
+  @Post('applicants/:id/employee')
+  createEmployeeFromApplicant(@Param('id', ParseIntPipe) id: number, @Body() body: Parameters<HrService['createEmployeeFromApplicant']>[1], @Request() request: AuthenticatedRequest) {
+    return this.hrService.createEmployeeFromApplicant(id, body, request.user)
+  }
+
   @Post('contracts')
   createContract(@Body() body: Parameters<HrService['createContract']>[0], @Request() request: AuthenticatedRequest) {
     return this.hrService.createContract(body, request.user)
@@ -106,8 +111,8 @@ export class HrController {
   }
 
   @Get('liquidaciones')
-  getPayrolls(@Query('estado') status?: string) {
-    return this.hrService.getPayrolls(status)
+  getPayrolls(@Query('estado') status: string | undefined, @Request() request: AuthenticatedRequest) {
+    return this.hrService.getPayrolls(status, request.user)
   }
 
   @Post('liquidaciones')

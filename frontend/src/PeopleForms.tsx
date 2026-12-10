@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from 'react'
-import { Employee, createAbsence, createContract, createEmployee, createUser, getAbsenceTypes, getJobCatalog, JobCatalogItem, request } from './api'
+import { Applicant, Employee, createAbsence, createContract, createEmployee, createEmployeeFromApplicant, createUser, getAbsenceTypes, getApplicants, getJobCatalog, JobCatalogItem, request } from './api'
 
 type Props = { token: string; onSaved: () => Promise<void> }
 
@@ -26,16 +26,29 @@ function useSubmit(token: string, path: string, onSaved: () => Promise<void>, cr
 }
 
 export function EmployeeForm({ token, onSaved }: Props) {
-  const state = useSubmit(token, '/hr/employees', onSaved, body => createEmployee(token, body))
-  return <form className="people-form data-card centered-form"onSubmit={event => state.submit(event)}>
+  const [mode, setMode] = useState<'new' | 'applicant'>('new')
+  const [applicants, setApplicants] = useState<Applicant[]>([])
+  const [applicantId, setApplicantId] = useState('')
+  const state = useSubmit(token, '/hr/employees', onSaved, body => {
+    const values = body as Record<string, unknown>
+    const selectedId = Number(values.applicantId)
+    delete values.applicantId
+    return selectedId ? createEmployeeFromApplicant(token, selectedId, values) : createEmployee(token, values)
+  })
+  useEffect(() => { getApplicants(token).then(setApplicants).catch(() => setApplicants([])) }, [token])
+  const availableApplicants = applicants.filter(item => item.status === 'Seleccionado')
+  const selectedApplicant = availableApplicants.find(item => String(item.id) === applicantId)
+  return <form className="people-form data-card centered-form" onSubmit={event => state.submit(event, { ...Object.fromEntries(new FormData(event.currentTarget)), ...(mode === 'applicant' ? { applicantId } : {}) })}>
     <h2>Registrar empleado</h2>
     <p>Registra los datos de la persona. La cuenta de acceso se puede crear después, por separado.</p>
+    <label>Origen del empleado<select value={mode} onChange={event => { setMode(event.target.value as 'new' | 'applicant'); setApplicantId('') }}><option value="new">Crear empleado desde cero</option><option value="applicant">Desde postulante seleccionado</option></select></label>
+    {mode === 'applicant' && <label>Postulante seleccionado<select required value={applicantId} onChange={event => setApplicantId(event.target.value)}><option value="">Selecciona un postulante</option>{availableApplicants.map(item => <option key={item.id} value={item.id}>{item.name} {item.surname} · {item.position}</option>)}</select>{availableApplicants.length === 0 && <small>No hay postulantes seleccionados disponibles.</small>}</label>}
     <div className="form-fields-grid">
-      <label>Nombre<input name="name" required maxLength={100} autoComplete="given-name" /></label>
-      <label>Apellido<input name="surname" required maxLength={100} autoComplete="family-name" /></label>
+      <label>Nombre<input key={`name-${selectedApplicant?.id ?? 'new'}`} name="name" required maxLength={100} autoComplete="given-name" defaultValue={mode === 'applicant' ? selectedApplicant?.name : ''} /></label>
+      <label>Apellido<input key={`surname-${selectedApplicant?.id ?? 'new'}`} name="surname" required maxLength={100} autoComplete="family-name" defaultValue={mode === 'applicant' ? selectedApplicant?.surname : ''} /></label>
       <label>RUT<input name="rut" placeholder="12345678-5" required maxLength={15} /></label>
-      <label>Correo de contacto<input name="email" type="email" required maxLength={150} autoComplete="email" /></label>
-      <label>Teléfono<input name="phone" type="tel" maxLength={30} autoComplete="tel" /></label>
+      <label>Correo de contacto<input key={`email-${selectedApplicant?.id ?? 'new'}`} name="email" type="email" required maxLength={150} autoComplete="email" defaultValue={mode === 'applicant' ? selectedApplicant?.email : ''} /></label>
+      <label>Teléfono<input key={`phone-${selectedApplicant?.id ?? 'new'}`} name="phone" type="tel" maxLength={30} autoComplete="tel" defaultValue={mode === 'applicant' ? selectedApplicant?.phone : ''} /></label>
       <label>Fecha de nacimiento<input name="birthDate" type="date" max={new Date().toISOString().slice(0, 10)} /></label>
       <label className="form-field-wide">Dirección<input name="address" maxLength={255} autoComplete="street-address" /></label>
       <label>Fecha de ingreso<input name="hireDate" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label>

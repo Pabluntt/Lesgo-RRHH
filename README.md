@@ -121,7 +121,7 @@ Las cuentas del modo de demostración usan datos en memoria. Las cuentas autenti
 - `POST /hr/contracts/:id/renew`: renueva un contrato por un año.
 - `POST /hr/contracts/:id/terminate`: termina anticipadamente un contrato.
 
-Ejecuta los scripts SQL en orden. Aplica `sql/08_desvinculaciones.sql` a las bases existentes; el backend no ejecuta migraciones automáticamente. Para el esquema actual, cada cargo pertenece a un departamento que identifica el área/módulo, y los cargos asignados al contrato se guardan en `contrato_cargo`. El sueldo acordado se ingresa en el contrato porque el esquema no contiene una tarifa por cargo ni un catálogo de actividades remuneradas. El entrevistador se relaciona con `rrhh.empleado` mediante clave foránea.
+Ejecuta los scripts SQL en orden. En bases existentes, aplica las migraciones pendientes, incluyendo `sql/10_postulante_empleado.sql`, que habilita el estado `Contratado` para postulantes incorporados como empleados. El backend no ejecuta migraciones automáticamente. Para el esquema actual, cada cargo pertenece a un departamento que identifica el área/módulo, y los cargos asignados al contrato se guardan en `contrato_cargo`. El sueldo acordado se ingresa en el contrato porque el esquema no contiene una tarifa por cargo ni un catálogo de actividades remuneradas. El entrevistador se relaciona con `rrhh.empleado` mediante clave foránea.
 
 ## Estructura
 

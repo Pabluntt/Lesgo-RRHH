@@ -35,6 +35,7 @@ export interface EmploymentContract {
   endDate?: string
   type: string
   salary: number
+  moduleCodes?: string[]
   cargoIds?:number[]
   status: 'Vigente' | 'Terminado' | 'Terminado anticipadamente'
 }
@@ -67,7 +68,7 @@ export interface Applicant {
   phone?: string
   position: string
   appliedAt: string
-  status: 'Recibido' | 'En revisión' | 'Entrevista' | 'Seleccionado' | 'Rechazado'
+  status: 'Recibido' | 'En revisión' | 'Entrevista' | 'Seleccionado' | 'Contratado' | 'Rechazado'
   notes?: string
   interviews: ApplicantInterview[]
 }

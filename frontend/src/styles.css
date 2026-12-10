@@ -372,7 +372,7 @@ td { font-size: 12px; padding-top: 14px; padding-bottom: 14px; }
  .user-admin-tabs button.active { color:var(--brand-red-deep); background:var(--brand-red-soft); }
  .user-filters { display:flex; align-items:end; flex-wrap:wrap; gap:16px; padding:0 20px 16px; }
  .user-filters label { display:grid; gap:6px; min-width:240px; color:#5d5860; font-size:10px; font-weight:600; }
- .user-filters select { height:36px; padding:0 10px; border:1px solid #e7e2e1; border-radius:7px; color:#3b373a; background:#fff; font:inherit; font-size:11px; }
+ .user-filters select, .user-filters input { height:36px; padding:0 10px; border:1px solid #e7e2e1; border-radius:7px; color:#3b373a; background:#fff; font:inherit; font-size:11px; }
  .user-filters .user-filter-check { display:flex; align-items:center; gap:8px; min-width:0; height:36px; font-size:11px; font-weight:500; cursor:pointer; }
  .user-filters .user-filter-check input { accent-color:var(--brand-red); }
  .role-chip-list { display:flex; flex-wrap:wrap; gap:5px; }
@@ -390,7 +390,7 @@ td { font-size: 12px; padding-top: 14px; padding-bottom: 14px; }
 .users-table td select, .users-table td input { width: 100%; min-width: 135px; height: 34px; padding: 0 10px; border: 1px solid #e7e2e1; border-radius: 7px; color: #3b373a; background: #fff; font: inherit; font-size: 11px; }
 .users-table td input { min-width: 155px; }
 .users-table td input::placeholder { color: #b4b1bc; }
-.users-table td select:focus, .users-table td input:focus, .user-filters select:focus { outline: none; border-color: var(--brand-red); box-shadow: 0 0 0 3px rgba(237,61,61,.12); }
+.users-table td select:focus, .users-table td input:focus, .user-filters select:focus, .user-filters input:focus { outline: none; border-color: var(--brand-red); box-shadow: 0 0 0 3px rgba(237,61,61,.12); }
 .user-save-button { padding: 8px 12px; border: 0; border-radius: 7px; color: #2f8d61; background: #eaf7ef; font: inherit; font-size: 11px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background .15s; }
 .user-save-button:hover:not(:disabled) { background: #d9f0e2; }
 .user-save-button:disabled { color: #b4b1bc; background: #f4f3f6; cursor: default; }

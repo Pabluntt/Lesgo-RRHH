@@ -196,7 +196,7 @@ export class HrService {
 
   async updateApplicantStatus(id:number, status:Applicant['status'], user:AuthenticatedUser) {
     await this.requireStaff(user)
-    if (!['Recibido','En revisión','Entrevista','Seleccionado','Rechazado'].includes(status)) throw new BadRequestException('Estado de postulante inválido')
+    if (!['Recibido','En revisión','Entrevista','Seleccionado','Contratado','Rechazado'].includes(status)) throw new BadRequestException('Estado de postulante inválido')
     const applicant = await this.repository.updateApplicantStatus(id,status,user.source === 'db' ? user.employeeId : null)
     this.addLog(user,'Actualizó postulante',`Postulante #${id}: ${status}`)
     return applicant
@@ -229,9 +229,10 @@ export class HrService {
 
   // Usuarios reales ven únicamente información persistida en la base de datos.
   private async getDatabaseDashboard(user: AuthenticatedUser, roles: string[]) {
-    const staff = hasAnyRole(user, staffRoles)
-    const reader = hasAnyRole(user, readerRoles)
-    const manager = hasAnyRole(user, managerRoles)
+    const limited = Boolean(user.inactive && !hasAnyRole(user, ['Administrador']))
+    const staff = !limited && hasAnyRole(user, staffRoles)
+    const reader = !limited && hasAnyRole(user, readerRoles)
+    const manager = !limited && hasAnyRole(user, managerRoles)
     const [self, ownRequests, logs] = await Promise.all([
       this.repository.employee(user.employeeId),
       this.repository.requests(user.employeeId),
@@ -264,6 +265,19 @@ export class HrService {
     return { id, ...data, profileComplete: Boolean(data.phone && data.address && data.birthDate) }
   }
 
+  async createEmployeeFromApplicant(applicantId: number, body: { email: string; name: string; surname: string; rut: string; phone?: string; address?: string; birthDate?: string; hireDate: string }, user: AuthenticatedUser) {
+    await this.requireStaff(user)
+    const data = {
+      email: email(body.email), name: text(body.name, 'Nombre'), surname: text(body.surname, 'Apellido'),
+      rut: rut(body.rut), phone: body.phone ? text(body.phone, 'Teléfono', 30) : undefined,
+      address: body.address ? text(body.address, 'Dirección', 255) : undefined,
+      birthDate: body.birthDate ? date(body.birthDate) : undefined, hireDate: date(body.hireDate),
+    }
+    const id = await this.repository.createEmployeeFromApplicant(applicantId, data, user.source === 'db' ? user.employeeId : null)
+    this.addLog(user, 'Incorporó postulante como empleado', `Postulante #${applicantId} → empleado #${id}`)
+    return { id, ...data, profileComplete: Boolean(data.phone && data.address && data.birthDate) }
+  }
+
   async createContract(body: { employeeId: number; startDate: string; endDate?: string; type: string; salary:number; cargoIds:number[]; schedule?: string; payPeriod?: string }, user: AuthenticatedUser) {
     await this.requireManager(user)
     const employeeId = Number(body.employeeId)
@@ -285,7 +299,10 @@ export class HrService {
   }
 
   // Sin restricción de rol (solo JWT): Finanzas consulta aquí las liquidaciones aprobadas.
-  async getPayrolls(status?: string): Promise<PayrollRequest[]> {
+  async getPayrolls(status: string | undefined, user: AuthenticatedUser): Promise<PayrollRequest[]> {
+    if (user.inactive && !hasAnyRole(user, ['Administrador'])) {
+      throw new ForbiddenException('Tu usuario está inactivo y solo puede consultar sus gestiones personales')
+    }
     if (status === undefined) return this.repository.payrollRequests()
     const normalized = status.toLowerCase()
     if (!['pendiente', 'aprobada', 'rechazada'].includes(normalized)) throw new BadRequestException('Estado inválido: usa pendiente, aprobada o rechazada')
@@ -320,6 +337,7 @@ export class HrService {
   async recordFinancialResult(id: number, body: { eventId: string; payrollId: number; financialOperationId: string; status: string; paidAmount?: number; executionDate?: string; financialMovementId?: string; rejectionReason?: string }, user: AuthenticatedUser) {
     const allowed = ['Administrador', ...financeRoles]
     if (!allowed.some(role => role === user.role || user.roles?.includes(role))) throw new ForbiddenException('Se requiere un rol de Finanzas')
+    if (user.inactive && !hasAnyRole(user, ['Administrador'])) throw new ForbiddenException('Tu usuario está inactivo y no puede ejecutar acciones administrativas')
     if (Number(body.payrollId) !== id) throw new BadRequestException('El ID de liquidación no coincide con la ruta')
     const status = typeof body.status === 'string' ? body.status.toLowerCase() : ''
     if (status !== 'pendiente' && status !== 'autorizada' && status !== 'rechazada') throw new BadRequestException('Estado inválido: usa pendiente, autorizada o rechazada')
@@ -435,11 +453,13 @@ export class HrService {
 
   async requireManager(user: AuthenticatedUser) {
     if (!hasAnyRole(user, managerRoles)) throw new ForbiddenException('Se requiere rol Administrador o Jefe RRHH')
+    if (user.inactive && !hasAnyRole(user, ['Administrador'])) throw new ForbiddenException('Tu usuario está inactivo y solo puede acceder a sus gestiones personales')
     await this.requireProfile(user)
   }
 
   async requireStaff(user: AuthenticatedUser) {
     if (!hasAnyRole(user, staffRoles)) throw new ForbiddenException('Se requiere un rol de RRHH (Administrador, Jefe RRHH o Analista RRHH)')
+    if (user.inactive && !hasAnyRole(user, ['Administrador'])) throw new ForbiddenException('Tu usuario está inactivo y solo puede acceder a sus gestiones personales')
     await this.requireProfile(user)
   }
 

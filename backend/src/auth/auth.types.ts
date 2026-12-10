@@ -13,6 +13,8 @@ export interface AuthenticatedUser {
   role: string
   roles?:string[]
   employeeId: number
+  /** Sesión limitada a autoservicio por cuenta o empleado inactivo. */
+  inactive?: boolean
   // 'demo': cuenta en memoria (admin de prueba); 'db': cuenta en rrhh.usuario.
   source: 'demo' | 'db'
 }

@@ -80,6 +80,10 @@ function getSavedRoles():string[] {
  try { const user=JSON.parse(localStorage.getItem('lesgo-user')||'null');return Array.isArray(user?.roles)?user.roles.filter((role:unknown)=>typeof role==='string'):[] } catch { return [] }
 }
 
+function getSavedInactive() {
+  try { return JSON.parse(localStorage.getItem('lesgo-user') || 'null')?.inactive === true } catch { return false }
+}
+
 const navItems: { name: Section; icon: string; group: string }[] = [
   { name: 'Plantilla', icon: '◉', group: 'PERSONAS' },
   { name: 'Crear empleado', icon: '+', group: 'PERSONAS' },
@@ -187,7 +191,7 @@ function App() {
 
   if (loading) return <div className="loading-screen"><span className="spinner" />Cargando espacio de trabajo…</div>
   if (!token || !dashboard) {
-    if (!token) return <LoginScreen onLogin={(newToken, userName, role, roles) => { localStorage.setItem('lesgo-token', newToken); if (userName) localStorage.setItem('lesgo-user', JSON.stringify({ name: userName, role, roles })); setSelectedModule(null); setToken(newToken) }} />
+    if (!token) return <LoginScreen onLogin={(newToken, userName, role, roles, inactive) => { localStorage.setItem('lesgo-token', newToken); if (userName) localStorage.setItem('lesgo-user', JSON.stringify({ name: userName, role, roles, inactive })); setSelectedModule(null); setToken(newToken) }} />
     if (selectedModule !== 'rrhh') return <ModulePicker accessError={moduleAccessError} onSelect={async (id) => {
       setModuleAccessError('')
       setLoading(true)
@@ -213,9 +217,12 @@ function App() {
 
   const employee = dashboard.account.employee
   const accountRoles = dashboard.account.roles?.length ? dashboard.account.roles : [dashboard.account.role]
+  const inactiveLimited = Boolean(dashboard.account.inactive && !accountRoles.includes('Administrador'))
   // Debe coincidir con managerRoles / staffRoles del backend (backend/src/hr/validation.ts).
-  const manager = accountRoles.some(role => managerRoles.includes(role))
-  const staff = accountRoles.some(role => staffRoles.includes(role))
+  const manager = !inactiveLimited && accountRoles.some(role => managerRoles.includes(role))
+  const staff = !inactiveLimited && accountRoles.some(role => staffRoles.includes(role))
+  const personalSections: Section[] = ['Mis vacaciones', 'Mis licencias', 'Mi Cuenta']
+  const currentSection: Section = inactiveLimited && !personalSections.includes(section) ? 'Mis vacaciones' : section
   if (employee && !employee.profileComplete) return <ProfileForm token={token} employee={employee} onSaved={() => refresh(token)} onLogout={handleLogout} />
   // Mismo criterio que RequestsView: "Licencias" = todo tipo salvo Vacaciones.
   const pending = dashboard.requests.filter((request) => request.status === 'Pendiente')
@@ -223,7 +230,9 @@ function App() {
     Licencias: pending.filter((request) => request.type !== 'Vacaciones').length,
     Vacaciones: pending.filter((request) => request.type === 'Vacaciones').length,
   }
-  const visibleNav = navItems.filter(item => (manager || !managerSections.includes(item.name)) && (staff || !staffSections.includes(item.name)))
+  const visibleNav = inactiveLimited
+    ? navItems.filter(item => personalSections.includes(item.name))
+    : navItems.filter(item => (manager || !managerSections.includes(item.name)) && (staff || !staffSections.includes(item.name)))
   const self = dashboard.employees.find((item) => item.id === dashboard.account.employeeId)
 
   return (
@@ -235,7 +244,7 @@ function App() {
           {visibleNav.map((item, index) => (
             <div key={item.name}>
               {(index === 0 || visibleNav[index - 1].group !== item.group) && <p className="nav-label">{item.group}</p>}
-              <button className={`nav-item ${section === item.name ? 'active' : ''}`} onClick={() => { setSection(item.name); setNotice(''); setError('') }}>
+              <button className={`nav-item ${currentSection === item.name ? 'active' : ''}`} onClick={() => { setSection(item.name); setNotice(''); setError('') }}>
                 <span className="nav-icon">{item.icon}</span>{item.name}
                 {staff && (pendingCounts[item.name] ?? 0) > 0 && <span className="nav-count">{pendingCounts[item.name]}</span>}
               </button>
@@ -246,24 +255,25 @@ function App() {
       </aside>
 
       <main className="main-area">
-        <header className="topbar"><div className="breadcrumbs"><span>Recursos Humanos</span><span className="crumb-divider">/</span><b>{section}</b></div><div className="topbar-actions"><span className="today-label">{new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}</span><button className="icon-button notification-button" aria-label="Notificaciones">♧<i /></button><div className="avatar avatar-indigo small-avatar">{initials(employee?.name ?? 'AR')}</div></div></header>
+        <header className="topbar"><div className="breadcrumbs"><span>Recursos Humanos</span><span className="crumb-divider">/</span><b>{currentSection}</b></div><div className="topbar-actions"><span className="today-label">{new Date().toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}</span><button className="icon-button notification-button" aria-label="Notificaciones">♧<i /></button><div className="avatar avatar-indigo small-avatar">{initials(employee?.name ?? 'AR')}</div></div></header>
         <div className="content-wrap">
-          <div className="page-heading"><div><p className="eyebrow">ESPACIO DE TRABAJO</p><h1>{section}</h1><p className="subtitle">{sectionDescription(section)}</p></div><div className="heading-actions"><span className="live-indicator"><i /> Datos de RRHH</span></div></div>
+          <div className="page-heading"><div><p className="eyebrow">ESPACIO DE TRABAJO</p><h1>{currentSection}</h1><p className="subtitle">{sectionDescription(currentSection)}</p></div><div className="heading-actions"><span className="live-indicator"><i /> Datos de RRHH</span></div></div>
+          {inactiveLimited && <div className="alert">Tu usuario está inactivo. Puedes consultar tus solicitudes y gestionar tus asuntos personales; las funciones administrativas están deshabilitadas.</div>}
           {error && <div className="alert alert-error">{error}<button onClick={() => setError('')}>×</button></div>}
           {notice && <div className="alert alert-success">{notice}<button onClick={() => setNotice('')}>×</button></div>}
-          {section === 'Plantilla' && <PeopleView employees={dashboard.employees} requests={dashboard.requests} contracts={dashboard.contracts} />}
-          {section === 'Usuarios y roles' && manager && <UserAdminView token={token} roles={dashboard.roles} employees={dashboard.employees} currentEmployeeId={dashboard.account.employeeId} onSaved={() => refresh(token)} />}
-          {section === 'Crear empleado' && staff && <EmployeeForm token={token} onSaved={() => refresh(token)} />}
-          {section === 'Crear contrato' && manager && <ContractForm token={token} employees={dashboard.employees} onSaved={() => refresh(token)} />}
-          {section === 'Postulantes' && staff && <ApplicantsView token={token} />}
-          {section === 'Licencias' && staff && <RequestsView kind="Licencia médica" requests={dashboard.requests} employees={dashboard.employees} busy={busy} ownEmployeeId={manager ? undefined : dashboard.account.employeeId} onDecision={(id, decision) => runAction(() => decideRequest(token, id, decision), `Solicitud ${decision.toLowerCase()}.`)} />}
-          {section === 'Vacaciones' && staff && <RequestsView kind="Vacaciones" requests={dashboard.requests} employees={dashboard.employees} busy={busy} ownEmployeeId={manager ? undefined : dashboard.account.employeeId} onDecision={(id, decision) => runAction(() => decideRequest(token, id, decision), `Solicitud ${decision.toLowerCase()}.`)} />}
-          {section === 'Mis vacaciones' && <MyVacationsView token={token} employee={self} requests={dashboard.requests} onSaved={() => refresh(token)} />}
-          {section === 'Mis licencias' && <MyLeavesView token={token} employee={self} requests={dashboard.requests} onSaved={() => refresh(token)} />}
-          {section === 'Contratos' && <ContractsView contracts={dashboard.contracts} employees={dashboard.employees} busy={busy} canManage={manager} onRenew={(id) => runAction(() => renewContract(token, id), 'Contrato renovado por un año.')} onTerminate={(id) => runAction(() => terminateContract(token, id), 'Contrato terminado anticipadamente.')} />}
-          {section === 'Mi Cuenta' && <AccountView account={dashboard.account} logs={dashboard.logs} />}
-          {section === 'Desvinculaciones' && manager && <TerminationView token={token} employees={dashboard.employees} contracts={dashboard.contracts} />}
-          {section === 'Liquidaciones' && manager && <PayrollView token={token} employees={dashboard.employees} contracts={dashboard.contracts} />}
+          {currentSection === 'Plantilla' && <PeopleView employees={dashboard.employees} requests={dashboard.requests} contracts={dashboard.contracts} />}
+          {currentSection === 'Usuarios y roles' && manager && <UserAdminView token={token} roles={dashboard.roles} employees={dashboard.employees} currentEmployeeId={dashboard.account.employeeId} onSaved={() => refresh(token)} />}
+          {currentSection === 'Crear empleado' && staff && <EmployeeForm token={token} onSaved={() => refresh(token)} />}
+          {currentSection === 'Crear contrato' && manager && <ContractForm token={token} employees={dashboard.employees} onSaved={() => refresh(token)} />}
+          {currentSection === 'Postulantes' && staff && <ApplicantsView token={token} />}
+          {currentSection === 'Licencias' && staff && <RequestsView kind="Licencia médica" requests={dashboard.requests} employees={dashboard.employees} busy={busy} ownEmployeeId={manager ? undefined : dashboard.account.employeeId} onDecision={(id, decision) => runAction(() => decideRequest(token, id, decision), `Solicitud ${decision.toLowerCase()}.`)} />}
+          {currentSection === 'Vacaciones' && staff && <RequestsView kind="Vacaciones" requests={dashboard.requests} employees={dashboard.employees} busy={busy} ownEmployeeId={manager ? undefined : dashboard.account.employeeId} onDecision={(id, decision) => runAction(() => decideRequest(token, id, decision), `Solicitud ${decision.toLowerCase()}.`)} />}
+          {currentSection === 'Mis vacaciones' && <MyVacationsView token={token} employee={self} requests={dashboard.requests} onSaved={() => refresh(token)} />}
+          {currentSection === 'Mis licencias' && <MyLeavesView token={token} employee={self} requests={dashboard.requests} onSaved={() => refresh(token)} />}
+          {currentSection === 'Contratos' && <ContractsView contracts={dashboard.contracts} employees={dashboard.employees} busy={busy} canManage={manager} onRenew={(id) => runAction(() => renewContract(token, id), 'Contrato renovado por un año.')} onTerminate={(id) => runAction(() => terminateContract(token, id), 'Contrato terminado anticipadamente.')} />}
+          {currentSection === 'Mi Cuenta' && <AccountView account={dashboard.account} logs={dashboard.logs} />}
+          {currentSection === 'Desvinculaciones' && manager && <TerminationView token={token} employees={dashboard.employees} contracts={dashboard.contracts} />}
+          {currentSection === 'Liquidaciones' && manager && <PayrollView token={token} employees={dashboard.employees} contracts={dashboard.contracts} />}
           <footer className="page-footer"><span>Lesgo People <span className="footer-dot">·</span> Gestión de talento</span><span>Panel de Recursos Humanos</span></footer>
         </div>
       </main>
@@ -278,11 +288,12 @@ function ModulePicker({ onSelect, onLogout, accessError }: { onSelect: (id: stri
   const username = savedUser?.name
   const role = getSavedRole()
   const roles=getSavedRoles()
+  const inactive = getSavedInactive()
   return <main className="module-picker">
     <header className="module-topbar"><div className="login-brand" title="LesGo ERP"><span className="lesgo-logo-text">LesGo</span><span className="lesgo-logo-badge">ERP</span></div><button className="module-logout" onClick={onLogout}>Cerrar sesión <span>↪</span></button></header>
     <section className="module-content">{accessError && <div className="alert alert-error" role="alert">{accessError}</div>}<div className="module-intro"><p className="eyebrow">PLATAFORMA LESGO</p><h1>Hola{username ? `, ${username}` : ''}.<br /><span>¿A dónde vamos hoy?</span></h1><p>Rol: <b>{role || 'Sin rol asignado'}</b>. Selecciona un módulo habilitado para continuar.</p></div>
       <div className="module-grid">{modules.map((item, index) => {
-        const allowed = hasModuleAccess(item.id, role, roles)
+        const allowed = item.id === 'rrhh' || (!inactive && hasModuleAccess(item.id, role, roles))
         return <button key={item.id} className={`module-card ${allowed ? '' : 'module-card-disabled'}`} onClick={() => onSelect(item.id)} disabled={!allowed} aria-disabled={!allowed} style={{ animationDelay: `${index * 45}ms` }}><span className={`module-icon ${item.color}`}>{item.icon}</span><span className="module-card-copy"><b>{item.name}</b><small>{allowed ? item.description : 'No habilitado para tu rol.'}</small></span><span className="module-arrow">{allowed ? '↗' : '🔒'}</span></button>
       })}</div>
       <footer className="module-footer"><span>LESGO <i>·</i> PEOPLE FIRST</span><span>Un espacio para cada parte de tu negocio</span></footer>
@@ -315,7 +326,7 @@ function sectionDescription(section: Section) {
   return descriptions[section]
 }
 
-function LoginScreen({ onLogin }: { onLogin: (token: string, userName?: string, role?: string, roles?:string[]) => void }) {
+function LoginScreen({ onLogin }: { onLogin: (token: string, userName?: string, role?: string, roles?:string[], inactive?: boolean) => void }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -327,7 +338,7 @@ function LoginScreen({ onLogin }: { onLogin: (token: string, userName?: string, 
     setError('')
     try {
       const result = await login(username, password)
-      onLogin(result.accessToken, result.user?.username, result.user?.role, result.user?.roles)
+      onLogin(result.accessToken, result.user?.username, result.user?.role, result.user?.roles, result.user?.inactive)
     } catch (loginError) {
       setError(loginError instanceof Error ? loginError.message : 'No se pudo iniciar sesión')
     } finally {
@@ -365,8 +376,36 @@ function StatCard({ label, value, detail, icon, tone }: { label: string; value: 
 function RequestsView({ kind, requests, employees, busy, ownEmployeeId, onDecision }: { kind: 'Licencia médica' | 'Vacaciones'; requests: AbsenceRequest[]; employees: Employee[]; busy: boolean; ownEmployeeId?: number; onDecision: (id: number, decision: 'Aprobada' | 'Rechazada') => void }) {
   const visible = requests.filter((request) => kind === 'Vacaciones' ? request.type === 'Vacaciones' : request.type !== 'Vacaciones')
   const [page, setPage] = useState(1)
-  const { pageItems } = paginate(visible, page)
-  return <div className="data-card"><div className="data-card-heading"><div><h2>Solicitudes de {kind === 'Vacaciones' ? 'vacaciones' : 'licencias y permisos'}</h2><p>Revisa el detalle antes de tomar una decisión.</p></div><span className="soft-chip">{visible.filter((item) => item.status === 'Pendiente').length} pendientes</span></div>{visible.length ? <><div className="table-scroll"><table><thead><tr><th>PERSONA</th><th>TIPO</th><th>PERÍODO</th><th>DÍAS</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead><tbody>{pageItems.map((item) => { const person = employees.find((employee) => employee.id === item.employeeId); return <tr key={item.id}><td><div className="table-person"><div className="avatar avatar-lilac">{initials(person?.name ?? '?')}</div><div><b>{person?.name}</b><small>{person?.department}</small></div></div></td><td>{item.type}<small className="table-secondary">{item.reason}</small></td><td>{formatDate(item.startDate)}<small className="table-secondary">hasta {formatDate(item.endDate)}</small></td><td>{item.days} días</td><td><StatusBadge status={item.status} /></td><td>{item.status === 'Pendiente' && item.employeeId === ownEmployeeId ? <span className="muted">Tu solicitud</span> : item.status === 'Pendiente' ? <div className="row-actions"><button className="approve-button" disabled={busy} onClick={() => onDecision(item.id, 'Aprobada')}>Aprobar</button><button className="reject-button" disabled={busy} onClick={() => onDecision(item.id, 'Rechazada')}>Rechazar</button></div> : <span className="muted">Resuelta</span>}</td></tr> })}</tbody></table></div><Pagination total={visible.length} page={page} onChange={setPage} /></> : <EmptyState title="No hay solicitudes" text="Las nuevas solicitudes aparecerán aquí." />}</div>
+  const [statusFilter, setStatusFilter] = useState('Todos')
+  const [areaFilter, setAreaFilter] = useState('Todas')
+  const [periodFilter, setPeriodFilter] = useState('Todas')
+  const [search, setSearch] = useState('')
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const areas = [...new Set(visible.map((item) => employees.find((employee) => employee.id === item.employeeId)?.department).filter((area): area is string => Boolean(area)))].sort()
+  const filtered = visible.filter((item) => {
+    const person = employees.find((employee) => employee.id === item.employeeId)
+    const start = new Date(`${item.startDate}T00:00:00`)
+    const end = new Date(`${item.endDate}T00:00:00`)
+    const matchesPeriod = periodFilter === 'Todas' ||
+      (periodFilter === 'Próximas' && start > today) ||
+      (periodFilter === 'En curso' && start <= today && end >= today) ||
+      (periodFilter === 'Finalizadas' && end < today)
+    return (statusFilter === 'Todos' || item.status === statusFilter) &&
+      (areaFilter === 'Todas' || person?.department === areaFilter) && matchesPeriod &&
+      (!search || person?.name.toLocaleLowerCase('es').includes(search.toLocaleLowerCase('es')))
+  })
+  const { pageItems } = paginate(filtered, page)
+  return <div className="data-card">
+    <div className="data-card-heading"><div><h2>Solicitudes de {kind === 'Vacaciones' ? 'vacaciones' : 'licencias y permisos'}</h2><p>Revisa el detalle antes de tomar una decisión.</p></div><span className="soft-chip">{filtered.filter((item) => item.status === 'Pendiente').length} pendientes · {filtered.length} solicitudes</span></div>
+    {kind === 'Vacaciones' && <div className="user-filters request-filters">
+      <label>Buscar persona<input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} placeholder="Nombre del empleado" /></label>
+      <label>Área / módulo<select value={areaFilter} onChange={(event) => { setAreaFilter(event.target.value); setPage(1) }}><option>Todas</option>{areas.map((area) => <option key={area}>{area}</option>)}</select></label>
+      <label>Estado<select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1) }}><option>Todos</option><option>Pendiente</option><option>Aprobada</option><option>Rechazada</option><option>Cancelada</option><option>En curso</option><option>Finalizada</option></select></label>
+      <label>Período<select value={periodFilter} onChange={(event) => { setPeriodFilter(event.target.value); setPage(1) }}><option>Todas</option><option>Próximas</option><option>En curso</option><option>Finalizadas</option></select></label>
+    </div>}
+    {filtered.length ? <><div className="table-scroll"><table><thead><tr><th>PERSONA</th><th>TIPO</th><th>PERÍODO</th><th>DÍAS</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead><tbody>{pageItems.map((item) => { const person = employees.find((employee) => employee.id === item.employeeId); return <tr key={item.id}><td><div className="table-person"><div className="avatar avatar-lilac">{initials(person?.name ?? '?')}</div><div><b>{person?.name ?? `Empleado #${item.employeeId}`}</b><small>{person?.department}</small></div></div></td><td>{item.type}<small className="table-secondary">{item.reason}</small></td><td>{formatDate(item.startDate)}<small className="table-secondary">hasta {formatDate(item.endDate)}</small></td><td>{item.days} días</td><td><StatusBadge status={item.status} /></td><td>{item.status === 'Pendiente' && item.employeeId === ownEmployeeId ? <span className="muted">Tu solicitud</span> : item.status === 'Pendiente' ? <div className="row-actions"><button className="approve-button" disabled={busy} onClick={() => onDecision(item.id, 'Aprobada')}>Aprobar</button><button className="reject-button" disabled={busy} onClick={() => onDecision(item.id, 'Rechazada')}>Rechazar</button></div> : <span className="muted">Resuelta</span>}</td></tr> })}</tbody></table></div><Pagination total={filtered.length} page={page} onChange={setPage} /></> : <EmptyState title="No hay solicitudes con estos filtros" text="Prueba con otro estado, período o área." />}
+  </div>
 }
 
 function PayrollView({token,employees,contracts}:{token:string;employees:Employee[];contracts:EmploymentContract[]}) {
@@ -434,9 +473,32 @@ function MyLeavesView({ token, employee, requests, onSaved }: { token: string; e
 
 function ContractsView({ contracts, employees, busy, canManage, onRenew, onTerminate }: { contracts: EmploymentContract[]; employees: Employee[]; busy: boolean; canManage: boolean; onRenew: (id: number) => void; onTerminate: (id: number) => void }) {
   const [page, setPage] = useState(1)
+  const [moduleFilter, setModuleFilter] = useState('Todos')
+  const [statusFilter, setStatusFilter] = useState('Todos')
+  const [expiryFilter, setExpiryFilter] = useState('Todos')
   const today = new Date()
-  const nearExpiry = contracts.filter((contract) => contract.endDate && contract.status === 'Vigente' && (new Date(`${contract.endDate}T00:00:00`).getTime() - today.getTime()) / 86400000 <= 30 && new Date(`${contract.endDate}T00:00:00`) >= today)
-  return <><div className="contract-alert"><div className="alert-symbol">!</div><div><b>{nearExpiry.length ? `${nearExpiry.length} contrato${nearExpiry.length === 1 ? '' : 's'} próximo${nearExpiry.length === 1 ? '' : 's'} a vencer` : 'Alertas de contratos'}</b><p>{nearExpiry.length ? 'Revisa las fechas de término y gestiona las renovaciones a tiempo.' : 'No hay contratos por vencer en los próximos 30 días.'}</p></div></div><div className="data-card"><div className="data-card-heading"><div><h2>Contratos del equipo</h2><p>Vigencia y estado de los acuerdos laborales.</p></div><span className="soft-chip">{contracts.length} contratos</span></div><div className="table-scroll"><table><thead><tr><th>PERSONA</th><th>TIPO</th><th>VIGENCIA</th><th>SUELDO BASE</th><th>ESTADO</th><th>GESTIÓN</th></tr></thead><tbody>{paginate(contracts, page).pageItems.map((contract) => { const person = employees.find((employee) => employee.id === contract.employeeId); const days = contract.endDate ? Math.ceil((new Date(`${contract.endDate}T00:00:00`).getTime() - today.getTime()) / 86400000) : Infinity; return <tr key={contract.id}><td><div className="table-person"><div className="avatar avatar-peach">{initials(person?.name ?? '?')}</div><div><b>{person?.name}</b><small>{person?.jobTitle}</small></div></div></td><td>{contract.type}</td><td>{formatDate(contract.startDate)}<small className="table-secondary">{contract.endDate ? `hasta ${formatDate(contract.endDate)}` : 'indefinido'}</small></td><td>${contract.salary.toLocaleString('es-ES')}</td><td>{days <= 30 && days >= 0 && contract.status === 'Vigente' ? <span className="status-badge status-warning">Vence en {days} días</span> : <StatusBadge status={contract.status} />}</td><td>{canManage && contract.status === 'Vigente' ? <div className="row-actions"><button className="approve-button" disabled={busy} onClick={() => onRenew(contract.id)}>Renovar</button><button className="reject-button" disabled={busy} onClick={() => onTerminate(contract.id)}>Terminar</button></div> : <span className="muted">—</span>}</td></tr> })}</tbody></table></div>{contracts.length > 0 && <Pagination total={contracts.length} page={page} onChange={setPage} />}</div></>
+  today.setHours(0, 0, 0, 0)
+  const daysUntilExpiry = (contract: EmploymentContract) => contract.endDate
+    ? Math.ceil((new Date(`${contract.endDate}T00:00:00`).getTime() - today.getTime()) / 86400000)
+    : Infinity
+  const nearExpiry = contracts.filter((contract) => contract.status === 'Vigente' && daysUntilExpiry(contract) >= 0 && daysUntilExpiry(contract) <= 30)
+  const moduleCodes = [...new Set(contracts.flatMap((contract) => contract.moduleCodes?.length ? contract.moduleCodes : ['sin-modulo']))].sort()
+  const moduleNames: Record<string, string> = { compras: 'Compras', inventario: 'Inventario', ventas: 'e-Commerce y Ventas', crm: 'CRM', rrhh: 'Recursos Humanos', logistica: 'Logística', finanzas: 'Finanzas', postventa: 'Postventa', otros: 'Otros', 'sin-modulo': 'Sin módulo asignado' }
+  const filtered = contracts.filter((contract) => {
+    const days = daysUntilExpiry(contract)
+    const matchesExpiry = expiryFilter === 'Todos' ||
+      (expiryFilter === 'Por vencer (30 días)' && contract.status === 'Vigente' && days >= 0 && days <= 30) ||
+      (expiryFilter === 'Indefinidos' && contract.status === 'Vigente' && !contract.endDate) ||
+      (expiryFilter === 'Fecha vencida' && Boolean(contract.endDate) && days < 0)
+    const modules = contract.moduleCodes?.length ? contract.moduleCodes : ['sin-modulo']
+    return (moduleFilter === 'Todos' || modules.includes(moduleFilter)) &&
+      (statusFilter === 'Todos' || (statusFilter === 'Activo' ? contract.status === 'Vigente' : contract.status !== 'Vigente')) && matchesExpiry
+  })
+  const { pageItems } = paginate(filtered, page)
+  return <><div className="contract-alert"><div className="alert-symbol">!</div><div><b>{nearExpiry.length ? `${nearExpiry.length} contrato${nearExpiry.length === 1 ? '' : 's'} próximo${nearExpiry.length === 1 ? '' : 's'} a vencer` : 'Alertas de contratos'}</b><p>{nearExpiry.length ? 'Revisa las fechas de término y gestiona las renovaciones a tiempo.' : 'No hay contratos por vencer en los próximos 30 días.'}</p></div></div><div className="data-card"><div className="data-card-heading"><div><h2>Contratos del equipo</h2><p>Vigencia y estado de los acuerdos laborales.</p></div><span className="soft-chip">{filtered.length} de {contracts.length} contratos</span></div>
+    <div className="user-filters request-filters"><label>Módulo<select value={moduleFilter} onChange={(event) => { setModuleFilter(event.target.value); setPage(1) }}><option>Todos</option>{moduleCodes.map((code) => <option key={code} value={code}>{moduleNames[code] ?? code}</option>)}</select></label><label>Estado<select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(1) }}><option>Todos</option><option>Activo</option><option>Inactivo</option></select></label><label>Vigencia<select value={expiryFilter} onChange={(event) => { setExpiryFilter(event.target.value); setPage(1) }}><option>Todos</option><option>Por vencer (30 días)</option><option>Indefinidos</option><option>Fecha vencida</option></select></label></div>
+    {filtered.length ? <><div className="table-scroll"><table><thead><tr><th>PERSONA</th><th>MÓDULO</th><th>TIPO</th><th>VIGENCIA</th><th>SUELDO BASE</th><th>ESTADO</th><th>GESTIÓN</th></tr></thead><tbody>{pageItems.map((contract) => { const person = employees.find((employee) => employee.id === contract.employeeId); const days = daysUntilExpiry(contract); const modules = contract.moduleCodes?.length ? contract.moduleCodes : ['sin-modulo']; return <tr key={contract.id}><td><div className="table-person"><div className="avatar avatar-peach">{initials(person?.name ?? '?')}</div><div><b>{person?.name ?? `Empleado #${contract.employeeId}`}</b><small>{person?.jobTitle}</small></div></div></td><td>{modules.map((code) => moduleNames[code] ?? code).join(', ')}</td><td>{contract.type}</td><td>{formatDate(contract.startDate)}<small className="table-secondary">{contract.endDate ? `hasta ${formatDate(contract.endDate)}` : 'indefinido'}</small></td><td>${contract.salary.toLocaleString('es-ES')}</td><td>{days <= 30 && days >= 0 && contract.status === 'Vigente' ? <span className="status-badge status-warning">Vence en {days} días</span> : <StatusBadge status={contract.status} />}</td><td>{canManage && contract.status === 'Vigente' ? <div className="row-actions"><button className="approve-button" disabled={busy} onClick={() => onRenew(contract.id)}>Renovar</button><button className="reject-button" disabled={busy} onClick={() => onTerminate(contract.id)}>Terminar</button></div> : <span className="muted">—</span>}</td></tr> })}</tbody></table></div><Pagination total={filtered.length} page={page} onChange={setPage} /></> : <EmptyState title="No hay contratos con estos filtros" text="Prueba con otro módulo, estado o vigencia." />}
+  </div></>
 }
 
 function AccountView({ account, logs }: { account: DashboardData['account']; logs: AuditLog[] }) {

@@ -6,6 +6,7 @@ export interface SessionUser {
   role: string
   roles?:string[]
   employeeId: number
+  inactive?: boolean
 }
 
 export interface Employee {
@@ -41,6 +42,7 @@ export interface EmploymentContract {
   endDate?: string
   type: string
   salary: number
+  moduleCodes?: string[]
   status: 'Vigente' | 'Terminado' | 'Terminado anticipadamente'
 }
 export interface JobCatalogItem { id:number;name:string;departmentId:number;department:string;moduleCode:string }
@@ -65,7 +67,7 @@ export interface Applicant {
   phone?: string
   position: string
   appliedAt: string
-  status: 'Recibido' | 'En revisión' | 'Entrevista' | 'Seleccionado' | 'Rechazado'
+  status: 'Recibido' | 'En revisión' | 'Entrevista' | 'Seleccionado' | 'Contratado' | 'Rechazado'
   notes?: string
   interviews: ApplicantInterview[]
 }
@@ -143,6 +145,7 @@ export const authorizeModuleAccess = (token: string, moduleId: string) =>
   request<{ moduleId: string; allowed: true }>(`/auth/modules/${encodeURIComponent(moduleId)}/access`, token)
 
 export const createEmployee = (token: string, body: object) => request<{ id: number }>('/hr/employees', token, { method: 'POST', body: JSON.stringify(body) })
+export const createEmployeeFromApplicant = (token: string, applicantId: number, body: object) => request<{ id: number }>(`/hr/applicants/${applicantId}/employee`, token, { method: 'POST', body: JSON.stringify(body) })
 export const createUser = (token: string, body: object) => request('/hr/users', token, { method: 'POST', body: JSON.stringify(body) })
 
 export interface ManagedUser {
