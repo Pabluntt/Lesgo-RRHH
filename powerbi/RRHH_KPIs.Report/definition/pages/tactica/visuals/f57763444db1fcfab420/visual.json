@@ -1,0 +1,106 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.15.0/schema.json",
+  "name": "f57763444db1fcfab420",
+  "position": {
+    "x": 440,
+    "y": 460,
+    "z": 22000,
+    "width": 400,
+    "height": 245,
+    "tabOrder": 22000
+  },
+  "visual": {
+    "visualType": "tableEx",
+    "query": {
+      "queryState": {
+        "Values": {
+          "projections": [
+            {
+              "displayName": "Persona",
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Contratos por vencer"
+                    }
+                  },
+                  "Property": "nombre_completo"
+                }
+              },
+              "queryRef": "Contratos por vencer.nombre_completo",
+              "nativeQueryRef": "nombre_completo"
+            },
+            {
+              "displayName": "Departamento",
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Contratos por vencer"
+                    }
+                  },
+                  "Property": "departamento"
+                }
+              },
+              "queryRef": "Contratos por vencer.departamento",
+              "nativeQueryRef": "departamento"
+            },
+            {
+              "displayName": "Vence",
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Contratos por vencer"
+                    }
+                  },
+                  "Property": "fecha_fin"
+                }
+              },
+              "queryRef": "Contratos por vencer.fecha_fin",
+              "nativeQueryRef": "fecha_fin"
+            },
+            {
+              "displayName": "Días",
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Contratos por vencer"
+                    }
+                  },
+                  "Property": "dias_restantes"
+                }
+              },
+              "queryRef": "Contratos por vencer.dias_restantes",
+              "nativeQueryRef": "dias_restantes"
+            }
+          ]
+        }
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Contratos por vencer (90 días)'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

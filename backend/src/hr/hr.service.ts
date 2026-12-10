@@ -451,6 +451,12 @@ export class HrService {
     }
   }
 
+  // KPIs tácticos y estratégicos: incluyen costo de nómina, por eso solo para jefaturas.
+  async getKpis(user: AuthenticatedUser) {
+    await this.requireManager(user)
+    return this.repository.kpis()
+  }
+
   async requireManager(user: AuthenticatedUser) {
     if (!hasAnyRole(user, managerRoles)) throw new ForbiddenException('Se requiere rol Administrador o Jefe RRHH')
     if (user.inactive && !hasAnyRole(user, ['Administrador'])) throw new ForbiddenException('Tu usuario está inactivo y solo puede acceder a sus gestiones personales')

@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { PoolClient } from 'pg'
 import { DatabaseService } from '../db/database.service'
-import { AbsenceRequest, Applicant, ApplicantInterview, AuditLog, Employee, EmploymentContract, JobCatalogItem, ManagedUser, ModuleAuditInput, ModuleUser, Payroll, PayrollRequest, TerminationProcess } from './hr.types'
+import { AbsenceRequest, Applicant, ApplicantInterview, AuditLog, Employee, EmploymentContract, JobCatalogItem, KpiDashboard, KpiValue, ManagedUser, ModuleAuditInput, ModuleUser, Payroll, PayrollRequest, TerminationProcess } from './hr.types'
 import { initialVacationDays } from './validation'
 
 const VACATION_TYPE = 'Vacaciones'
@@ -12,7 +12,7 @@ const statusLabels: Record<string, AbsenceRequest['status']> = {
   pendiente: 'Pendiente', aprobada: 'Aprobada', rechazada: 'Rechazada', cancelada: 'Cancelada', en_curso: 'En curso', finalizada: 'Finalizada',
 }
 
-interface EmployeeRow { id_empleado: number; rut: string; nombre: string; apellido: string; email: string | null; telefono: string | null; direccion: string | null; fecha_nacimiento: string | null; rol: string | null; departamento: string | null; cargo: string | null; usados: number; has_user?: boolean }
+interface EmployeeRow { id_empleado: number; rut: string; nombre: string; apellido: string; email: string | null; telefono: string | null; direccion: string | null; fecha_nacimiento: string | null; rol: string | null; departamento: string | null; cargo: string | null; usados: number; has_user?: boolean; ausente_hoy?: boolean }
 interface RequestRow { id_solicitud: number; id_empleado: number; tipo: string; fecha_inicio: string; fecha_fin: string; dias_solicitados: number; motivo: string | null; estado: string }
 interface ApplicantRow { id_postulante: number; nombre: string; apellido: string; email: string; telefono: string | null; cargo_postulado: string; fecha_postulacion: string; estado: Applicant['status']; observaciones: string | null }
 interface PayrollRequestRow { id_liquidacion: number; id_empleado: number; id_contrato: number; periodo: string; monto_liquido: string; fecha_programada_pago: string; estado_aprobacion: string }
@@ -302,13 +302,13 @@ export class HrRepository {
          (SELECT ca.nombre FROM rrhh.contrato c JOIN rrhh.contrato_cargo cc USING(id_contrato) JOIN rrhh.cargo ca USING(id_cargo) WHERE c.id_empleado=e.id_empleado ORDER BY c.fecha_inicio DESC LIMIT 1) AS cargo,
          EXISTS (SELECT 1 FROM rrhh.usuario u WHERE u.id_empleado = e.id_empleado) AS has_user,
          (SELECT COALESCE(SUM(s.dias_solicitados), 0)::int FROM rrhh.solicitud_ausencia s JOIN rrhh.tipo_ausencia t USING (id_tipo_ausencia)
-          WHERE s.id_empleado = e.id_empleado AND t.nombre = $1 AND s.estado <> ALL($2)) AS usados
-       FROM rrhh.empleado e ORDER BY e.apellido, e.nombre`, [VACATION_TYPE, RELEASED_STATES])
-    return Promise.all(rows.map(async row => {
-      const currentDate = today()
-      const approvedToday = (await this.requests(row.id_empleado)).some(item =>
-        (item.status === 'Aprobada' || item.status === 'En curso') && item.startDate <= currentDate && item.endDate >= currentDate,
-      )
+          WHERE s.id_empleado = e.id_empleado AND t.nombre = $1 AND s.estado <> ALL($2)) AS usados,
+         -- Ausente hoy: solicitud aprobada o en curso que cubre la fecha actual (una sola consulta, sin N+1).
+         EXISTS (SELECT 1 FROM rrhh.solicitud_ausencia s WHERE s.id_empleado = e.id_empleado
+                 AND s.estado IN ('aprobada', 'en_curso') AND s.fecha_inicio <= $3::date AND s.fecha_fin >= $3::date) AS ausente_hoy
+       FROM rrhh.empleado e ORDER BY e.apellido, e.nombre`, [VACATION_TYPE, RELEASED_STATES, today()])
+    return rows.map(row => {
+      const approvedToday = Boolean(row.ausente_hoy)
       return {
         id: row.id_empleado, rut: row.rut, name: `${row.nombre} ${row.apellido}`, surname: row.apellido,
         email: row.email ?? '', phone: row.telefono ?? undefined, address: row.direccion ?? undefined,
@@ -317,7 +317,7 @@ export class HrRepository {
         vacationDays: initialVacationDays - row.usados, profileComplete: Boolean(row.email && row.telefono && row.direccion && row.fecha_nacimiento),
         hasUser: row.has_user,
       }
-    }))
+    })
   }
 
   async contracts(): Promise<EmploymentContract[]> {
@@ -770,6 +770,58 @@ export class HrRepository {
 
   async absenceTypes() {
     return this.db.query<{name:string;requiresDocument:boolean}>(`SELECT nombre AS name, requiere_documento AS "requiresDocument" FROM rrhh.tipo_ausencia ORDER BY nombre`)
+  }
+
+  // Indicadores calculados por las vistas rrhh.vw_kpi_* (sql/12_kpis_vistas.sql).
+  async kpis(): Promise<KpiDashboard> {
+    const [values, monthly, departments] = await Promise.all([
+      this.db.query<{ codigo: string; nombre: string; nivel: KpiValue['level']; descripcion: string; formula: string; unidad: KpiValue['unit']; valor: string; meta: string | null; sentido: KpiValue['direction']; frecuencia: string; fuente: string; detalle: string | null; cumple_meta: boolean | null; fecha_calculo: string }>(
+        'SELECT * FROM rrhh.vw_kpi_valores ORDER BY orden'),
+      // Últimos 12 meses cerrados + mes en curso, consolidados para toda la empresa.
+      this.db.query<{ periodo: string; dotacion_inicio: string; dotacion_fin: string; ingresos: string; egresos: string; disponibles: string; costo: string; ausencia: string }>(
+        `SELECT d.periodo,
+                sum(d.dotacion_inicio) AS dotacion_inicio, sum(d.dotacion_fin) AS dotacion_fin,
+                sum(d.ingresos) AS ingresos, sum(d.egresos) AS egresos,
+                sum(d.dias_habiles_disponibles) AS disponibles, sum(d.costo_nomina) AS costo,
+                COALESCE((SELECT sum(a.dias_habiles_ausencia) FROM rrhh.vw_kpi_ausentismo_mensual a
+                          WHERE a.mes = d.mes AND NOT a.es_vacaciones), 0) AS ausencia
+         FROM rrhh.vw_kpi_dotacion_mensual d
+         WHERE d.mes >= date_trunc('month', (now() AT TIME ZONE 'America/Santiago')) - interval '12 months'
+         GROUP BY d.mes, d.periodo ORDER BY d.mes`),
+      this.db.query<{ departamento: string; dotacion: string; costo: string; disponibles: string; ausencia: string; egresos: string }>(
+        `WITH ref AS (SELECT (date_trunc('month', (now() AT TIME ZONE 'America/Santiago')) - interval '1 month')::date AS mes_cerrado,
+                             (now() AT TIME ZONE 'America/Santiago')::date AS hoy)
+         SELECT d.departamento,
+                d.dotacion_fin AS dotacion, d.costo_nomina AS costo, d.dias_habiles_disponibles AS disponibles,
+                COALESCE((SELECT sum(a.dias_habiles_ausencia) FROM rrhh.vw_kpi_ausentismo_mensual a
+                          WHERE a.mes = ref.mes_cerrado AND a.departamento = d.departamento AND NOT a.es_vacaciones), 0) AS ausencia,
+                (SELECT count(*) FROM rrhh.vw_kpi_empleado e
+                 WHERE e.departamento = d.departamento AND e.fecha_egreso > ref.hoy - 365 AND e.fecha_egreso <= ref.hoy) AS egresos
+         FROM rrhh.vw_kpi_dotacion_mensual d, ref
+         WHERE d.mes = ref.mes_cerrado
+         ORDER BY d.dotacion_fin DESC, d.departamento`),
+    ])
+    const rate = (part: number, total: number) => total > 0 ? Math.round((part / total) * 10000) / 100 : 0
+    return {
+      calculatedAt: values[0]?.fecha_calculo ?? today(),
+      kpis: values.map(row => ({
+        code: row.codigo, name: row.nombre, level: row.nivel, description: row.descripcion, formula: row.formula,
+        unit: row.unidad, value: Number(row.valor), target: row.meta === null ? null : Number(row.meta),
+        direction: row.sentido, frequency: row.frecuencia, source: row.fuente, detail: row.detalle, meetsTarget: row.cumple_meta,
+      })),
+      monthly: monthly.map(row => {
+        const average = (Number(row.dotacion_inicio) + Number(row.dotacion_fin)) / 2
+        return {
+          period: row.periodo, headcount: Number(row.dotacion_fin), hires: Number(row.ingresos), exits: Number(row.egresos),
+          turnoverRate: rate(Number(row.egresos), average), absenteeismRate: rate(Number(row.ausencia), Number(row.disponibles)),
+          payrollCost: Number(row.costo),
+        }
+      }),
+      departments: departments.map(row => ({
+        department: row.departamento, headcount: Number(row.dotacion), payrollCost: Number(row.costo),
+        absenteeismRate: rate(Number(row.ausencia), Number(row.disponibles)), exits12m: Number(row.egresos),
+      })),
+    }
   }
 }
 

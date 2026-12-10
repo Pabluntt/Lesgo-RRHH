@@ -2,6 +2,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 're
 import { UserForm, EmployeeForm, ContractForm, ProfileForm, VacationForm, LeaveForm } from './PeopleForms'
 import UserManagement from './UserManagement'
 import ApplicantsView from './ApplicantsView'
+import KpisView from './KpisView'
 import Pagination, { paginate } from './Pagination'
 import {
   AbsenceRequest,
@@ -21,7 +22,7 @@ import {
   getPayrolls, createPayroll, decidePayroll, PayrollRequest,
 } from './api'
 
-type Section = 'Plantilla' | 'Postulantes' | 'Licencias' | 'Vacaciones' | 'Mis vacaciones' | 'Mis licencias' | 'Mi Cuenta' | 'Contratos' | 'Desvinculaciones' | 'Liquidaciones' | 'Usuarios y roles' | 'Crear empleado' | 'Crear contrato'
+type Section = 'Indicadores' | 'Plantilla' | 'Postulantes' | 'Licencias' | 'Vacaciones' | 'Mis vacaciones' | 'Mis licencias' | 'Mi Cuenta' | 'Contratos' | 'Desvinculaciones' | 'Liquidaciones' | 'Usuarios y roles' | 'Crear empleado' | 'Crear contrato'
 
 const modules = [
   { id: 'compras', name: 'Compras', description: 'Gestiona órdenes y proveedores.', icon: '▤', color: 'coral' },
@@ -85,6 +86,7 @@ function getSavedInactive() {
 }
 
 const navItems: { name: Section; icon: string; group: string }[] = [
+  { name: 'Indicadores', icon: '▥', group: 'ANÁLISIS' },
   { name: 'Plantilla', icon: '◉', group: 'PERSONAS' },
   { name: 'Crear empleado', icon: '+', group: 'PERSONAS' },
   { name: 'Postulantes', icon: '◎', group: 'PERSONAS' },
@@ -261,6 +263,7 @@ function App() {
           {inactiveLimited && <div className="alert">Tu usuario está inactivo. Puedes consultar tus solicitudes y gestionar tus asuntos personales; las funciones administrativas están deshabilitadas.</div>}
           {error && <div className="alert alert-error">{error}<button onClick={() => setError('')}>×</button></div>}
           {notice && <div className="alert alert-success">{notice}<button onClick={() => setNotice('')}>×</button></div>}
+          {currentSection === 'Indicadores' && manager && <KpisView token={token} />}
           {currentSection === 'Plantilla' && <PeopleView employees={dashboard.employees} requests={dashboard.requests} contracts={dashboard.contracts} />}
           {currentSection === 'Usuarios y roles' && manager && <UserAdminView token={token} roles={dashboard.roles} employees={dashboard.employees} currentEmployeeId={dashboard.account.employeeId} onSaved={() => refresh(token)} />}
           {currentSection === 'Crear empleado' && staff && <EmployeeForm token={token} onSaved={() => refresh(token)} />}
@@ -304,11 +307,12 @@ function ModulePicker({ onSelect, onLogout, accessError }: { onSelect: (id: stri
 // Secciones solo para jefaturas (managerRoles) y para personal de RRHH (staffRoles, incluye Analista RRHH).
 const managerRoles = ['Administrador', 'Jefe RRHH']
 const staffRoles = [...managerRoles, 'Analista RRHH', 'Analista de RRHH']
-const managerSections: Section[] = ['Usuarios y roles', 'Crear contrato', 'Desvinculaciones', 'Liquidaciones']
+const managerSections: Section[] = ['Indicadores', 'Usuarios y roles', 'Crear contrato', 'Desvinculaciones', 'Liquidaciones']
 const staffSections: Section[] = ['Crear empleado', 'Postulantes', 'Licencias', 'Vacaciones']
 
 function sectionDescription(section: Section) {
   const descriptions: Record<Section, string> = {
+    Indicadores: 'KPIs estratégicos y tácticos calculados con los datos del módulo.',
     Plantilla: 'Conoce a las personas que hacen crecer al equipo.',
     Postulantes: 'Filtra candidatos y agenda entrevistas para el equipo.',
     Licencias: 'Gestiona las licencias médicas y permisos del equipo.',

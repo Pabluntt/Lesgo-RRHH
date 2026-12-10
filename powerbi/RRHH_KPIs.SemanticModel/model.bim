@@ -1,0 +1,1037 @@
+{
+  "name": "RRHH_KPIs",
+  "compatibilityLevel": 1600,
+  "model": {
+    "culture": "es-CL",
+    "defaultPowerBIDataSourceVersion": "powerBI_V3",
+    "sourceQueryCulture": "es-CL",
+    "dataAccessOptions": {
+      "legacyRedirects": true,
+      "returnErrorValuesAsNull": true
+    },
+    "expressions": [
+      {
+        "name": "PgServidor",
+        "kind": "m",
+        "description": "Servidor PostgreSQL del ERP (PGHOST de backend/.env).",
+        "expression": "\"ejecuta: npm run powerbi:config\" meta [IsParameterQuery = true, Type = \"Text\", IsParameterQueryRequired = true]"
+      },
+      {
+        "name": "PgBaseDatos",
+        "kind": "m",
+        "description": "Base de datos del ERP (PGDATABASE de backend/.env).",
+        "expression": "\"ejecuta: npm run powerbi:config\" meta [IsParameterQuery = true, Type = \"Text\", IsParameterQueryRequired = true]"
+      }
+    ],
+    "tables": [
+      {
+        "name": "Mes",
+        "description": "Calendario mensual (rrhh.vw_kpi_mes).",
+        "columns": [
+          {
+            "name": "mes",
+            "dataType": "dateTime",
+            "sourceColumn": "mes",
+            "summarizeBy": "none",
+            "formatString": "dd-mm-yyyy"
+          },
+          {
+            "name": "fin_mes",
+            "dataType": "dateTime",
+            "sourceColumn": "fin_mes",
+            "summarizeBy": "none",
+            "formatString": "dd-mm-yyyy"
+          },
+          {
+            "name": "periodo",
+            "dataType": "string",
+            "sourceColumn": "periodo",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "dias_habiles",
+            "dataType": "int64",
+            "sourceColumn": "dias_habiles",
+            "summarizeBy": "none",
+            "formatString": "#,0"
+          },
+          {
+            "name": "cerrado",
+            "dataType": "boolean",
+            "sourceColumn": "cerrado",
+            "summarizeBy": "none"
+          },
+          {
+            "type": "calculated",
+            "name": "Últimos 13 meses",
+            "dataType": "boolean",
+            "isDataTypeInferred": true,
+            "expression": "Mes[mes] >= DATE ( YEAR ( TODAY () ), MONTH ( TODAY () ) - 12, 1 ) && Mes[mes] <= TODAY ()"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Mes-particion",
+            "mode": "import",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Origen = PostgreSQL.Database(PgServidor, PgBaseDatos),",
+                "    Vista = Origen{[Schema = \"rrhh\", Item = \"vw_kpi_mes\"]}[Data]",
+                "in",
+                "    Vista"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "Dotación mensual",
+        "description": "Dotación, ingresos, egresos y costo por mes y departamento.",
+        "columns": [
+          {
+            "name": "mes",
+            "dataType": "dateTime",
+            "sourceColumn": "mes",
+            "summarizeBy": "none",
+            "formatString": "dd-mm-yyyy"
+          },
+          {
+            "name": "periodo",
+            "dataType": "string",
+            "sourceColumn": "periodo",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "departamento",
+            "dataType": "string",
+            "sourceColumn": "departamento",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "dotacion_inicio",
+            "dataType": "int64",
+            "sourceColumn": "dotacion_inicio",
+            "summarizeBy": "none",
+            "formatString": "#,0"
+          },
+          {
+            "name": "dotacion_fin",
+            "dataType": "int64",
+            "sourceColumn": "dotacion_fin",
+            "summarizeBy": "none",
+            "formatString": "#,0"
+          },
+          {
+            "name": "ingresos",
+            "dataType": "int64",
+            "sourceColumn": "ingresos",
+            "summarizeBy": "none",
+            "formatString": "#,0"
+          },
+          {
+            "name": "egresos",
+            "dataType": "int64",
+            "sourceColumn": "egresos",
+            "summarizeBy": "none",
+            "formatString": "#,0"
+          },
+          {
+            "name": "dias_habiles",
+            "dataType": "int64",
+            "sourceColumn": "dias_habiles",
+            "summarizeBy": "none",
+            "formatString": "#,0"
+          },
+          {
+            "name": "dias_habiles_disponibles",
+            "dataType": "int64",
+            "sourceColumn": "dias_habiles_disponibles",
+            "summarizeBy": "none",
+            "formatString": "#,0"
+          },
+          {
+            "name": "costo_nomina",
+            "dataType": "double",
+            "sourceColumn": "costo_nomina",
+            "summarizeBy": "none",
+            "formatString": "#,0.##"
+          },
+          {
+            "name": "cerrado",
+            "dataType": "boolean",
+            "sourceColumn": "cerrado",
+            "summarizeBy": "none"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Dotación mensual-particion",
+            "mode": "import",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Origen = PostgreSQL.Database(PgServidor, PgBaseDatos),",
+                "    Vista = Origen{[Schema = \"rrhh\", Item = \"vw_kpi_dotacion_mensual\"]}[Data]",
+                "in",
+                "    Vista"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "Ausentismo mensual",
+        "description": "Días hábiles de ausencia por mes, departamento y tipo.",
+        "columns": [
+          {
+            "name": "mes",
+            "dataType": "dateTime",
+            "sourceColumn": "mes",
+            "summarizeBy": "none",
+            "formatString": "dd-mm-yyyy"
+          },
+          {
+            "name": "periodo",
+            "dataType": "string",
+            "sourceColumn": "periodo",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "departamento",
+            "dataType": "string",
+            "sourceColumn": "departamento",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "tipo_ausencia",
+            "dataType": "string",
+            "sourceColumn": "tipo_ausencia",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "es_vacaciones",
+            "dataType": "boolean",
+            "sourceColumn": "es_vacaciones",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "dias_habiles_ausencia",
+            "dataType": "int64",
+            "sourceColumn": "dias_habiles_ausencia",
+            "summarizeBy": "none",
+            "formatString": "#,0"
+          },
+          {
+            "name": "personas",
+            "dataType": "int64",
+            "sourceColumn": "personas",
+            "summarizeBy": "none",
+            "formatString": "#,0"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Ausentismo mensual-particion",
+            "mode": "import",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Origen = PostgreSQL.Database(PgServidor, PgBaseDatos),",
+                "    Vista = Origen{[Schema = \"rrhh\", Item = \"vw_kpi_ausentismo_mensual\"]}[Data]",
+                "in",
+                "    Vista"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "Solicitudes",
+        "description": "Una fila por solicitud de ausencia.",
+        "columns": [
+          {
+            "name": "id_solicitud",
+            "dataType": "int64",
+            "sourceColumn": "id_solicitud",
+            "summarizeBy": "none",
+            "formatString": "#,0"
+          },
+          {
+            "name": "id_empleado",
+            "dataType": "int64",
+            "sourceColumn": "id_empleado",
+            "summarizeBy": "none",
+            "formatString": "#,0"
+          },
+          {
+            "name": "departamento",
+            "dataType": "string",
+            "sourceColumn": "departamento",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "tipo_ausencia",
+            "dataType": "string",
+            "sourceColumn": "tipo_ausencia",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "es_vacaciones",
+            "dataType": "boolean",
+            "sourceColumn": "es_vacaciones",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "estado",
+            "dataType": "string",
+            "sourceColumn": "estado",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "resultado",
+            "dataType": "string",
+            "sourceColumn": "resultado",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "fecha_inicio",
+            "dataType": "dateTime",
+            "sourceColumn": "fecha_inicio",
+            "summarizeBy": "none",
+            "formatString": "dd-mm-yyyy"
+          },
+          {
+            "name": "fecha_fin",
+            "dataType": "dateTime",
+            "sourceColumn": "fecha_fin",
+            "summarizeBy": "none",
+            "formatString": "dd-mm-yyyy"
+          },
+          {
+            "name": "dias_solicitados",
+            "dataType": "int64",
+            "sourceColumn": "dias_solicitados",
+            "summarizeBy": "none",
+            "formatString": "#,0"
+          },
+          {
+            "name": "fecha_solicitud",
+            "dataType": "dateTime",
+            "sourceColumn": "fecha_solicitud",
+            "summarizeBy": "none",
+            "formatString": "dd-mm-yyyy"
+          },
+          {
+            "name": "mes_solicitud",
+            "dataType": "dateTime",
+            "sourceColumn": "mes_solicitud",
+            "summarizeBy": "none",
+            "formatString": "dd-mm-yyyy"
+          },
+          {
+            "name": "fecha_decision",
+            "dataType": "dateTime",
+            "sourceColumn": "fecha_decision",
+            "summarizeBy": "none",
+            "formatString": "dd-mm-yyyy"
+          },
+          {
+            "name": "dias_respuesta",
+            "dataType": "double",
+            "sourceColumn": "dias_respuesta",
+            "summarizeBy": "none",
+            "formatString": "#,0.##"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Solicitudes-particion",
+            "mode": "import",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Origen = PostgreSQL.Database(PgServidor, PgBaseDatos),",
+                "    Vista = Origen{[Schema = \"rrhh\", Item = \"vw_kpi_solicitudes\"]}[Data]",
+                "in",
+                "    Vista"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "Postulantes",
+        "description": "Embudo de selección.",
+        "columns": [
+          {
+            "name": "id_postulante",
+            "dataType": "int64",
+            "sourceColumn": "id_postulante",
+            "summarizeBy": "none",
+            "formatString": "#,0"
+          },
+          {
+            "name": "cargo_postulado",
+            "dataType": "string",
+            "sourceColumn": "cargo_postulado",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "departamento",
+            "dataType": "string",
+            "sourceColumn": "departamento",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "estado",
+            "dataType": "string",
+            "sourceColumn": "estado",
+            "summarizeBy": "none",
+            "sortByColumn": "orden_etapa"
+          },
+          {
+            "name": "orden_etapa",
+            "dataType": "int64",
+            "sourceColumn": "orden_etapa",
+            "summarizeBy": "none",
+            "formatString": "#,0"
+          },
+          {
+            "name": "fecha_postulacion",
+            "dataType": "dateTime",
+            "sourceColumn": "fecha_postulacion",
+            "summarizeBy": "none",
+            "formatString": "dd-mm-yyyy"
+          },
+          {
+            "name": "mes_postulacion",
+            "dataType": "dateTime",
+            "sourceColumn": "mes_postulacion",
+            "summarizeBy": "none",
+            "formatString": "dd-mm-yyyy"
+          },
+          {
+            "name": "entrevistas",
+            "dataType": "int64",
+            "sourceColumn": "entrevistas",
+            "summarizeBy": "none",
+            "formatString": "#,0"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Postulantes-particion",
+            "mode": "import",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Origen = PostgreSQL.Database(PgServidor, PgBaseDatos),",
+                "    Vista = Origen{[Schema = \"rrhh\", Item = \"vw_kpi_postulantes\"]}[Data]",
+                "in",
+                "    Vista"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "Empleados",
+        "description": "Dimensión de empleados.",
+        "columns": [
+          {
+            "name": "id_empleado",
+            "dataType": "int64",
+            "sourceColumn": "id_empleado",
+            "summarizeBy": "none",
+            "formatString": "#,0"
+          },
+          {
+            "name": "rut",
+            "dataType": "string",
+            "sourceColumn": "rut",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "nombre_completo",
+            "dataType": "string",
+            "sourceColumn": "nombre_completo",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "departamento",
+            "dataType": "string",
+            "sourceColumn": "departamento",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "cargo",
+            "dataType": "string",
+            "sourceColumn": "cargo",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "tipo_contrato",
+            "dataType": "string",
+            "sourceColumn": "tipo_contrato",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "jornada",
+            "dataType": "string",
+            "sourceColumn": "jornada",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "sueldo_base_vigente",
+            "dataType": "double",
+            "sourceColumn": "sueldo_base_vigente",
+            "summarizeBy": "none",
+            "formatString": "#,0.##"
+          },
+          {
+            "name": "fecha_ingreso",
+            "dataType": "dateTime",
+            "sourceColumn": "fecha_ingreso",
+            "summarizeBy": "none",
+            "formatString": "dd-mm-yyyy"
+          },
+          {
+            "name": "fecha_egreso",
+            "dataType": "dateTime",
+            "sourceColumn": "fecha_egreso",
+            "summarizeBy": "none",
+            "formatString": "dd-mm-yyyy"
+          },
+          {
+            "name": "estado",
+            "dataType": "string",
+            "sourceColumn": "estado",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "antiguedad_anios",
+            "dataType": "double",
+            "sourceColumn": "antiguedad_anios",
+            "summarizeBy": "none",
+            "formatString": "#,0.##"
+          },
+          {
+            "name": "tramo_antiguedad",
+            "dataType": "string",
+            "sourceColumn": "tramo_antiguedad",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "es_carga_masiva",
+            "dataType": "boolean",
+            "sourceColumn": "es_carga_masiva",
+            "summarizeBy": "none"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Empleados-particion",
+            "mode": "import",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Origen = PostgreSQL.Database(PgServidor, PgBaseDatos),",
+                "    Vista = Origen{[Schema = \"rrhh\", Item = \"vw_kpi_empleado\"]}[Data]",
+                "in",
+                "    Vista"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "Contratos por vencer",
+        "description": "Contratos activos que vencen en los próximos 90 días.",
+        "columns": [
+          {
+            "name": "id_contrato",
+            "dataType": "int64",
+            "sourceColumn": "id_contrato",
+            "summarizeBy": "none",
+            "formatString": "#,0"
+          },
+          {
+            "name": "id_empleado",
+            "dataType": "int64",
+            "sourceColumn": "id_empleado",
+            "summarizeBy": "none",
+            "formatString": "#,0"
+          },
+          {
+            "name": "nombre_completo",
+            "dataType": "string",
+            "sourceColumn": "nombre_completo",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "departamento",
+            "dataType": "string",
+            "sourceColumn": "departamento",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "cargo",
+            "dataType": "string",
+            "sourceColumn": "cargo",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "tipo_contrato",
+            "dataType": "string",
+            "sourceColumn": "tipo_contrato",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "fecha_fin",
+            "dataType": "dateTime",
+            "sourceColumn": "fecha_fin",
+            "summarizeBy": "none",
+            "formatString": "dd-mm-yyyy"
+          },
+          {
+            "name": "dias_restantes",
+            "dataType": "int64",
+            "sourceColumn": "dias_restantes",
+            "summarizeBy": "none",
+            "formatString": "#,0"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Contratos por vencer-particion",
+            "mode": "import",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Origen = PostgreSQL.Database(PgServidor, PgBaseDatos),",
+                "    Vista = Origen{[Schema = \"rrhh\", Item = \"vw_kpi_contratos_por_vencer\"]}[Data]",
+                "in",
+                "    Vista"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "KPI valores",
+        "description": "Valor actual de cada KPI frente a su meta (rrhh.kpi_definicion).",
+        "columns": [
+          {
+            "name": "codigo",
+            "dataType": "string",
+            "sourceColumn": "codigo",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "nombre",
+            "dataType": "string",
+            "sourceColumn": "nombre",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "nivel",
+            "dataType": "string",
+            "sourceColumn": "nivel",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "descripcion",
+            "dataType": "string",
+            "sourceColumn": "descripcion",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "formula",
+            "dataType": "string",
+            "sourceColumn": "formula",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "unidad",
+            "dataType": "string",
+            "sourceColumn": "unidad",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "meta",
+            "dataType": "double",
+            "sourceColumn": "meta",
+            "summarizeBy": "none",
+            "formatString": "#,0.##"
+          },
+          {
+            "name": "sentido",
+            "dataType": "string",
+            "sourceColumn": "sentido",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "frecuencia",
+            "dataType": "string",
+            "sourceColumn": "frecuencia",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "fuente",
+            "dataType": "string",
+            "sourceColumn": "fuente",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "orden",
+            "dataType": "int64",
+            "sourceColumn": "orden",
+            "summarizeBy": "none",
+            "formatString": "#,0"
+          },
+          {
+            "name": "valor",
+            "dataType": "double",
+            "sourceColumn": "valor",
+            "summarizeBy": "none",
+            "formatString": "#,0.##"
+          },
+          {
+            "name": "detalle",
+            "dataType": "string",
+            "sourceColumn": "detalle",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "cumple_meta",
+            "dataType": "boolean",
+            "sourceColumn": "cumple_meta",
+            "summarizeBy": "none"
+          },
+          {
+            "name": "fecha_calculo",
+            "dataType": "dateTime",
+            "sourceColumn": "fecha_calculo",
+            "summarizeBy": "none",
+            "formatString": "dd-mm-yyyy"
+          },
+          {
+            "type": "calculated",
+            "name": "Estado",
+            "dataType": "string",
+            "isDataTypeInferred": true,
+            "expression": "IF ( ISBLANK ( 'KPI valores'[cumple_meta] ), \"Informativo\", IF ( 'KPI valores'[cumple_meta], \"✓ Cumple\", \"! Fuera de meta\" ) )"
+          },
+          {
+            "type": "calculated",
+            "name": "Valor actual",
+            "dataType": "string",
+            "isDataTypeInferred": true,
+            "expression": "SWITCH ( 'KPI valores'[unidad],\n    \"porcentaje\", FORMAT ( 'KPI valores'[valor], \"0.00\" ) & \" %\",\n    \"clp\", FORMAT ( 'KPI valores'[valor], \"$#,0\" ),\n    \"dias\", FORMAT ( 'KPI valores'[valor], \"0.0\" ) & \" días\",\n    \"anios\", FORMAT ( 'KPI valores'[valor], \"0.0\" ) & \" años\",\n    \"horas\", FORMAT ( 'KPI valores'[valor], \"0\" ) & \" h\",\n    FORMAT ( 'KPI valores'[valor], \"#,0\" ) )"
+          },
+          {
+            "type": "calculated",
+            "name": "Meta objetivo",
+            "dataType": "string",
+            "isDataTypeInferred": true,
+            "expression": "IF ( ISBLANK ( 'KPI valores'[meta] ) || 'KPI valores'[sentido] = \"informativo\", \"—\",\n    IF ( 'KPI valores'[sentido] = \"menor_mejor\", \"≤ \", \"≥ \" )\n        & IF ( 'KPI valores'[meta] = INT ( 'KPI valores'[meta] ), FORMAT ( 'KPI valores'[meta], \"#,0\" ), FORMAT ( 'KPI valores'[meta], \"#,0.0\" ) )\n        & SWITCH ( 'KPI valores'[unidad], \"porcentaje\", \" %\", \"dias\", \" días\", \"anios\", \" años\", \"\" ) )"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "KPI valores-particion",
+            "mode": "import",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Origen = PostgreSQL.Database(PgServidor, PgBaseDatos),",
+                "    Vista = Origen{[Schema = \"rrhh\", Item = \"vw_kpi_valores\"]}[Data]",
+                "in",
+                "    Vista"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "Departamento",
+        "description": "Catálogo rrhh.departamento + \"Por asignar\" (empleados sin contrato/cargo).",
+        "columns": [
+          {
+            "name": "departamento",
+            "dataType": "string",
+            "sourceColumn": "departamento",
+            "summarizeBy": "none"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Departamento-particion",
+            "mode": "import",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Origen = PostgreSQL.Database(PgServidor, PgBaseDatos),",
+                "    Catalogo = Origen{[Schema = \"rrhh\", Item = \"departamento\"]}[Data],",
+                "    Nombres = Table.RenameColumns(Table.SelectColumns(Catalogo, {\"nombre\"}), {{\"nombre\", \"departamento\"}}),",
+                "    ConPorAsignar = Table.Distinct(Table.Combine({Nombres, #table({\"departamento\"}, {{\"Por asignar\"}})})),",
+                "    Tipado = Table.TransformColumnTypes(ConPorAsignar, {{\"departamento\", type text}})",
+                "in",
+                "    Tipado"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "Medidas",
+        "description": "Medidas del dashboard. Las de la carpeta Tarjetas leen rrhh.vw_kpi_valores (mismas cifras que la app).",
+        "columns": [
+          {
+            "type": "calculatedTableColumn",
+            "name": "Columna",
+            "dataType": "int64",
+            "isNameInferred": true,
+            "isDataTypeInferred": true,
+            "sourceColumn": "[Columna]",
+            "isHidden": true,
+            "summarizeBy": "none"
+          }
+        ],
+        "partitions": [
+          {
+            "name": "Medidas-particion",
+            "mode": "import",
+            "source": {
+              "type": "calculated",
+              "expression": "ROW ( \"Columna\", 0 )"
+            }
+          }
+        ],
+        "measures": [
+          {
+            "name": "Dotación activa",
+            "expression": "CALCULATE ( MAX ( 'KPI valores'[valor] ), 'KPI valores'[codigo] = \"DOTACION_ACTIVA\" )",
+            "formatString": "#,0",
+            "displayFolder": "Tarjetas"
+          },
+          {
+            "name": "Rotación anual",
+            "expression": "DIVIDE ( CALCULATE ( MAX ( 'KPI valores'[valor] ), 'KPI valores'[codigo] = \"ROTACION_ANUAL\" ), 100 )",
+            "formatString": "0.00%",
+            "displayFolder": "Tarjetas"
+          },
+          {
+            "name": "Retención nuevos ingresos",
+            "expression": "DIVIDE ( CALCULATE ( MAX ( 'KPI valores'[valor] ), 'KPI valores'[codigo] = \"RETENCION_NUEVOS\" ), 100 )",
+            "formatString": "0.00%",
+            "displayFolder": "Tarjetas"
+          },
+          {
+            "name": "Costo nómina mensual",
+            "expression": "CALCULATE ( MAX ( 'KPI valores'[valor] ), 'KPI valores'[codigo] = \"COSTO_NOMINA_MENSUAL\" )",
+            "formatString": "\\$#,0",
+            "displayFolder": "Tarjetas"
+          },
+          {
+            "name": "Efectividad de selección",
+            "expression": "DIVIDE ( CALCULATE ( MAX ( 'KPI valores'[valor] ), 'KPI valores'[codigo] = \"EFECTIVIDAD_SELECCION\" ), 100 )",
+            "formatString": "0.00%",
+            "displayFolder": "Tarjetas"
+          },
+          {
+            "name": "Ausentismo último mes",
+            "expression": "DIVIDE ( CALCULATE ( MAX ( 'KPI valores'[valor] ), 'KPI valores'[codigo] = \"AUSENTISMO_MES\" ), 100 )",
+            "formatString": "0.00%",
+            "displayFolder": "Tarjetas"
+          },
+          {
+            "name": "Solicitudes pendientes",
+            "expression": "CALCULATE ( MAX ( 'KPI valores'[valor] ), 'KPI valores'[codigo] = \"SOLICITUDES_PENDIENTES\" )",
+            "formatString": "#,0",
+            "displayFolder": "Tarjetas"
+          },
+          {
+            "name": "Tiempo de respuesta (días)",
+            "expression": "CALCULATE ( MAX ( 'KPI valores'[valor] ), 'KPI valores'[codigo] = \"TIEMPO_RESPUESTA\" )",
+            "formatString": "0.0",
+            "displayFolder": "Tarjetas"
+          },
+          {
+            "name": "Tasa de aprobación",
+            "expression": "DIVIDE ( CALCULATE ( MAX ( 'KPI valores'[valor] ), 'KPI valores'[codigo] = \"TASA_APROBACION\" ), 100 )",
+            "formatString": "0.00%",
+            "displayFolder": "Tarjetas"
+          },
+          {
+            "name": "Dotación",
+            "expression": "VAR m = MAX ( Mes[mes] )\nRETURN CALCULATE ( SUM ( 'Dotación mensual'[dotacion_fin] ), Mes[mes] = m )",
+            "formatString": "#,0",
+            "displayFolder": "Mensual"
+          },
+          {
+            "name": "Ingresos del mes",
+            "expression": "SUM ( 'Dotación mensual'[ingresos] )",
+            "formatString": "#,0",
+            "displayFolder": "Mensual"
+          },
+          {
+            "name": "Egresos del mes",
+            "expression": "SUM ( 'Dotación mensual'[egresos] )",
+            "formatString": "#,0",
+            "displayFolder": "Mensual"
+          },
+          {
+            "name": "Dotación promedio",
+            "expression": "AVERAGEX ( VALUES ( Mes[mes] ), CALCULATE ( ( SUM ( 'Dotación mensual'[dotacion_inicio] ) + SUM ( 'Dotación mensual'[dotacion_fin] ) ) / 2 ) )",
+            "formatString": "#,0.0",
+            "displayFolder": "Mensual"
+          },
+          {
+            "name": "Rotación mensual",
+            "expression": "DIVIDE ( [Egresos del mes], [Dotación promedio] )",
+            "formatString": "0.00%",
+            "displayFolder": "Mensual"
+          },
+          {
+            "name": "Costo nómina",
+            "expression": "VAR m = MAX ( Mes[mes] )\nRETURN CALCULATE ( SUM ( 'Dotación mensual'[costo_nomina] ), Mes[mes] = m )",
+            "formatString": "\\$#,0",
+            "displayFolder": "Mensual"
+          },
+          {
+            "name": "Costo nómina (MM CLP)",
+            "expression": "DIVIDE ( [Costo nómina], 1000000 )",
+            "formatString": "#,0.0",
+            "displayFolder": "Mensual"
+          },
+          {
+            "name": "Días de ausencia",
+            "expression": "CALCULATE ( SUM ( 'Ausentismo mensual'[dias_habiles_ausencia] ), 'Ausentismo mensual'[es_vacaciones] = FALSE () )",
+            "formatString": "#,0",
+            "displayFolder": "Mensual"
+          },
+          {
+            "name": "Días hábiles disponibles",
+            "expression": "SUM ( 'Dotación mensual'[dias_habiles_disponibles] )",
+            "formatString": "#,0",
+            "displayFolder": "Mensual"
+          },
+          {
+            "name": "Ausentismo",
+            "expression": "DIVIDE ( [Días de ausencia], [Días hábiles disponibles] )",
+            "formatString": "0.00%",
+            "displayFolder": "Mensual"
+          },
+          {
+            "name": "Solicitudes (cantidad)",
+            "expression": "COUNTROWS ( Solicitudes )",
+            "formatString": "#,0",
+            "displayFolder": "Mensual"
+          },
+          {
+            "name": "Postulantes (cantidad)",
+            "expression": "COUNTROWS ( Postulantes )",
+            "formatString": "#,0",
+            "displayFolder": "Mensual"
+          },
+          {
+            "name": "Contratos por vencer (cantidad)",
+            "expression": "COUNTROWS ( 'Contratos por vencer' )",
+            "formatString": "#,0",
+            "displayFolder": "Mensual"
+          }
+        ]
+      }
+    ],
+    "relationships": [
+      {
+        "name": "4ea0bd02-e805-4bc8-a9b3-ec77a547389f",
+        "fromTable": "Dotación mensual",
+        "fromColumn": "mes",
+        "toTable": "Mes",
+        "toColumn": "mes"
+      },
+      {
+        "name": "f9c3904e-45a0-4d2e-a248-efd0ba11e941",
+        "fromTable": "Ausentismo mensual",
+        "fromColumn": "mes",
+        "toTable": "Mes",
+        "toColumn": "mes"
+      },
+      {
+        "name": "bcca802a-486c-49ce-a1fd-afb611d41429",
+        "fromTable": "Solicitudes",
+        "fromColumn": "mes_solicitud",
+        "toTable": "Mes",
+        "toColumn": "mes"
+      },
+      {
+        "name": "290537f8-7944-4caf-a6ff-6d9a3d89e435",
+        "fromTable": "Postulantes",
+        "fromColumn": "mes_postulacion",
+        "toTable": "Mes",
+        "toColumn": "mes"
+      },
+      {
+        "name": "bc32d930-4eb3-468c-a3d7-fd0a78bd3653",
+        "fromTable": "Dotación mensual",
+        "fromColumn": "departamento",
+        "toTable": "Departamento",
+        "toColumn": "departamento"
+      },
+      {
+        "name": "e320ba49-5fb8-4537-a155-480f4e6b1f57",
+        "fromTable": "Ausentismo mensual",
+        "fromColumn": "departamento",
+        "toTable": "Departamento",
+        "toColumn": "departamento"
+      },
+      {
+        "name": "30249ad5-4f3c-4ea1-a6c9-5674209fb9b5",
+        "fromTable": "Solicitudes",
+        "fromColumn": "departamento",
+        "toTable": "Departamento",
+        "toColumn": "departamento"
+      },
+      {
+        "name": "b61edbbc-4ba8-46f5-a081-c70379fced14",
+        "fromTable": "Empleados",
+        "fromColumn": "departamento",
+        "toTable": "Departamento",
+        "toColumn": "departamento"
+      },
+      {
+        "name": "e447e723-504a-47da-af60-df3ef7e8ffb6",
+        "fromTable": "Contratos por vencer",
+        "fromColumn": "departamento",
+        "toTable": "Departamento",
+        "toColumn": "departamento"
+      }
+    ],
+    "annotations": [
+      {
+        "name": "PBI_QueryOrder",
+        "value": "[\"PgServidor\",\"PgBaseDatos\",\"Mes\",\"Dotación mensual\",\"Ausentismo mensual\",\"Solicitudes\",\"Postulantes\",\"Empleados\",\"Contratos por vencer\",\"KPI valores\",\"Departamento\"]"
+      },
+      {
+        "name": "__PBI_TimeIntelligenceEnabled",
+        "value": "0"
+      },
+      {
+        "name": "PBIDesktopVersion",
+        "value": "2.160.1233.0"
+      }
+    ]
+  }
+}

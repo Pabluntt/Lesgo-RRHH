@@ -146,3 +146,45 @@ export interface ModuleUser {
   name: string
   roles: string[]
 }
+
+// Indicadores de RRHH (rrhh.kpi_definicion + vistas rrhh.vw_kpi_*, ver sql/12_kpis_vistas.sql).
+export interface KpiValue {
+  code: string
+  name: string
+  level: 'estrategico' | 'tactico'
+  description: string
+  formula: string
+  unit: 'personas' | 'porcentaje' | 'clp' | 'dias' | 'anios' | 'cantidad' | 'horas'
+  value: number
+  target: number | null
+  direction: 'menor_mejor' | 'mayor_mejor' | 'informativo'
+  frequency: string
+  source: string
+  detail: string | null
+  meetsTarget: boolean | null
+}
+
+export interface KpiMonth {
+  period: string
+  headcount: number
+  hires: number
+  exits: number
+  turnoverRate: number
+  absenteeismRate: number
+  payrollCost: number
+}
+
+export interface KpiDepartment {
+  department: string
+  headcount: number
+  payrollCost: number
+  absenteeismRate: number
+  exits12m: number
+}
+
+export interface KpiDashboard {
+  calculatedAt: string
+  kpis: KpiValue[]
+  monthly: KpiMonth[]
+  departments: KpiDepartment[]
+}
