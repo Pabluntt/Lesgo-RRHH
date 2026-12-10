@@ -1,7 +1,8 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common'
+import { isIP } from 'node:net'
 import { businessDays, date, email, hasAnyRole, managerRoles, readerRoles, rut, staffRoles, text } from './validation'
 import { AuthenticatedUser } from '../auth/auth.types'
-import { AbsenceRequest, Applicant, ApplicantInterview, AuditLog, Employee, EmploymentContract, JobCatalogItem, PayrollRequest, TerminationProcess } from './hr.types'
+import { AbsenceRequest, Applicant, ApplicantInterview, AuditLog, Employee, EmploymentContract, JobCatalogItem, ModuleAuditInput, PayrollRequest, TerminationProcess } from './hr.types'
 import { HrRepository } from './hr.repository'
 import { MODULE_ROLE_MAP } from './module-roles'
 
@@ -12,6 +13,20 @@ const asDate = (offsetDays: number) => {
   const date = new Date(today)
   date.setDate(date.getDate() + offsetDays)
   return date.toISOString().slice(0, 10)
+}
+
+function validateAuditValue(value: unknown, label: string) {
+  if (value === undefined || value === null) return value
+  let encoded: string | undefined
+  try {
+    encoded = JSON.stringify(value)
+  } catch {
+    throw new BadRequestException(`${label} no contiene JSON válido`)
+  }
+  if (encoded === undefined || Buffer.byteLength(encoded, 'utf8') > 16_384) {
+    throw new BadRequestException(`${label} supera el máximo de 16 KB`)
+  }
+  return value
 }
 
 function santiagoDate() {
@@ -143,6 +158,40 @@ export class HrService {
     const notes=input.notes === undefined || input.notes === null || input.notes === '' ? undefined : text(input.notes,'Motivación',1000)
     const id=await this.repository.createApplicant({name,surname,email:applicantEmail,phone,position,notes},null)
     return {id,status:'Recibido' as const,message:'Postulación recibida correctamente.'}
+  }
+
+  async createModuleAudit(moduleId: string, body: unknown) {
+    if (!Object.prototype.hasOwnProperty.call(MODULE_ROLE_MAP, moduleId)) throw new BadRequestException('Módulo inválido')
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new BadRequestException('El cuerpo de auditoría no es válido')
+    const input = body as Partial<ModuleAuditInput>
+    const employeeId = input.employeeId
+    if (typeof employeeId !== 'number' || !Number.isSafeInteger(employeeId) || employeeId < 1) {
+      throw new BadRequestException('El ID de empleado debe ser un entero positivo')
+    }
+    if (!(await this.repository.employeeExists(employeeId))) {
+      throw new BadRequestException('El empleado indicado no existe en RRHH')
+    }
+
+    const action = text(input.action, 'Acción', 50)
+    const sourceEntity = text(input.entity, 'Entidad', 80)
+    const entity = `${moduleId}:${sourceEntity}`
+    if (typeof input.recordId !== 'string' && (typeof input.recordId !== 'number' || !Number.isSafeInteger(input.recordId))) {
+      throw new BadRequestException('El ID de registro debe ser texto o un entero seguro')
+    }
+    const recordId = String(input.recordId).trim()
+    if (!recordId || recordId.length > 100) throw new BadRequestException('El ID de registro es obligatorio y admite hasta 100 caracteres')
+    if ((input.previousValue === undefined || input.previousValue === null)
+      && (input.newValue === undefined || input.newValue === null)) {
+      throw new BadRequestException('Indica al menos el valor anterior o el valor nuevo')
+    }
+    const previousValue = validateAuditValue(input.previousValue, 'El valor anterior')
+    const newValue = validateAuditValue(input.newValue, 'El valor nuevo')
+    const ipAddress = input.ipAddress == null ? null : text(input.ipAddress, 'Dirección IP', 45)
+    if (ipAddress !== null && !isIP(ipAddress)) throw new BadRequestException('La dirección IP debe ser IPv4 o IPv6')
+    const created = await this.repository.createModuleAudit({
+      employeeId, action, entity, recordId, previousValue, newValue, ipAddress,
+    })
+    return { ...created, moduleId, employeeId, action, entity, recordId, ipAddress }
   }
 
   async updateApplicantStatus(id:number, status:Applicant['status'], user:AuthenticatedUser) {

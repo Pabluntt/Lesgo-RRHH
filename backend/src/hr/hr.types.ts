@@ -104,6 +104,16 @@ export interface AuditLog {
   occurredAt: string
 }
 
+export interface ModuleAuditInput {
+  employeeId: number
+  action: string
+  entity: string
+  recordId: string | number
+  previousValue?: unknown
+  newValue?: unknown
+  ipAddress?: string | null
+}
+
 export interface TerminationProcess {
   id: number
   employeeId: number

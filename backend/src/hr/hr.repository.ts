@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { PoolClient } from 'pg'
 import { DatabaseService } from '../db/database.service'
-import { AbsenceRequest, Applicant, ApplicantInterview, AuditLog, Employee, EmploymentContract, JobCatalogItem, ManagedUser, ModuleUser, Payroll, PayrollRequest, TerminationProcess } from './hr.types'
+import { AbsenceRequest, Applicant, ApplicantInterview, AuditLog, Employee, EmploymentContract, JobCatalogItem, ManagedUser, ModuleAuditInput, ModuleUser, Payroll, PayrollRequest, TerminationProcess } from './hr.types'
 import { initialVacationDays } from './validation'
 
 const VACATION_TYPE = 'Vacaciones'
@@ -498,6 +498,24 @@ export class HrRepository {
     return rows.map(row => ({ id: row.id_auditoria, userId: row.id_empleado_actor ?? 0, username: row.actor ?? 'Sistema', employeeId: row.id_empleado_actor ?? 0,
       action: row.accion, details: `${row.entidad} #${row.id_registro ?? ''}${row.valor_nuevo ? ` · ${JSON.stringify(row.valor_nuevo)}` : ''}`,
       occurredAt: row.fecha_hora }))
+  }
+
+  async employeeExists(employeeId: number) {
+    const [row] = await this.db.query<{ exists: boolean }>(
+      'SELECT EXISTS (SELECT 1 FROM rrhh.empleado WHERE id_empleado = $1) AS exists', [employeeId])
+    return row?.exists ?? false
+  }
+
+  async createModuleAudit(data: ModuleAuditInput & { entity: string; recordId: string; ipAddress: string | null }) {
+    const previousValue = data.previousValue === undefined ? null : JSON.stringify(data.previousValue)
+    const newValue = data.newValue === undefined ? null : JSON.stringify(data.newValue)
+    const [row] = await this.db.query<{ id_auditoria: number; fecha_hora: string }>(
+      `INSERT INTO rrhh.auditoria
+         (id_empleado_actor, accion, entidad, id_registro, valor_anterior, valor_nuevo, ip)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7)
+       RETURNING id_auditoria, fecha_hora`,
+      [data.employeeId, data.action, data.entity, data.recordId, previousValue, newValue, data.ipAddress])
+    return { id: row.id_auditoria, createdAt: row.fecha_hora }
   }
 
   async terminations(): Promise<TerminationProcess[]> {
