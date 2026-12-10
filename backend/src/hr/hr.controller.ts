@@ -21,7 +21,7 @@ export class HrController {
   @Patch('users/:id')
   updateUser(
     @Param('id', ParseIntPipe) id: number,
-    @Body() body: { role?: string; roles?:string[]; status?: string; password?: string },
+    @Body() body: { role?: string; roles?:string[]; status?: string; employeeStatus?: string; password?: string },
     @Request() request: AuthenticatedRequest,
   ) {
     return this.auth.updateManagedUser(id, body, request.user)

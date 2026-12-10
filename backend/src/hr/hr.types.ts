@@ -123,6 +123,7 @@ export interface ManagedUser {
   role: string
   roles: string[]
   status: 'activo' | 'inactivo' | 'bloqueado'
+  employeeStatus: 'activo' | 'inactivo'
   lastLogin?: string
 }
 

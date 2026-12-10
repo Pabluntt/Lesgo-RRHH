@@ -152,11 +152,12 @@ export interface ManagedUser {
   role: string
   roles:string[]
   status: 'activo' | 'inactivo' | 'bloqueado'
+  employeeStatus: 'activo' | 'inactivo'
   lastLogin?: string
 }
 
 export const getManagedUsers = (token: string) => request<ManagedUser[]>('/hr/users', token)
-export const updateManagedUser = (token: string, id: number, body: { role?: string; roles?:string[]; status?: ManagedUser['status']; password?: string }) =>
+export const updateManagedUser = (token: string, id: number, body: { role?: string; roles?:string[]; status?: ManagedUser['status']; employeeStatus?: ManagedUser['employeeStatus']; password?: string }) =>
   request<ManagedUser>(`/hr/users/${id}`, token, { method: 'PATCH', body: JSON.stringify(body) })
 
 export const createContract = (token: string, body: object) => request<EmploymentContract>('/hr/contracts', token, { method: 'POST', body: JSON.stringify(body) })

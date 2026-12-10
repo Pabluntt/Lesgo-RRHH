@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { businessDays, date, email, hasAnyRole, managerRoles, readerRoles, rut, staffRoles, text } from './validation'
 import { AuthenticatedUser } from '../auth/auth.types'
 import { AbsenceRequest, Applicant, ApplicantInterview, AuditLog, Employee, EmploymentContract, JobCatalogItem, PayrollRequest, TerminationProcess } from './hr.types'
@@ -14,9 +14,18 @@ const asDate = (offsetDays: number) => {
   return date.toISOString().slice(0, 10)
 }
 
+function santiagoDate() {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date())
+  const part = (type: 'year' | 'month' | 'day') => parts.find(item => item.type === type)?.value ?? ''
+  return `${part('year')}-${part('month')}-${part('day')}`
+}
+
 @Injectable()
 export class HrService {
   constructor(private readonly repository: HrRepository) {}
+  private readonly logger = new Logger(HrService.name)
 
   // Datos de demostración en memoria: se reemplazarán por repositorios y BD.
   // Ya persisten en BD: cuentas creadas, perfil inicial y solicitudes de vacaciones de usuarios de BD.
@@ -44,7 +53,7 @@ export class HrService {
 
   private readonly logs: AuditLog[] = []
   private nextLogId = 1
-  private contractCheckTimer?: NodeJS.Timeout
+  private statusCheckTimer?: NodeJS.Timeout
 
   onModuleInit() {
     this.employees.forEach((employee, index) => {
@@ -54,11 +63,22 @@ export class HrService {
     })
     this.requests.filter(item => item.type === 'Vacaciones').forEach(item => { item.days = businessDays(item.startDate, item.endDate) })
     this.finalizeExpiredContracts()
-    this.contractCheckTimer = setInterval(() => this.finalizeExpiredContracts(), 60_000)
+    void this.runDailyStatusChecks()
+    this.statusCheckTimer = setInterval(() => void this.runDailyStatusChecks(), 24 * 60 * 60 * 1000)
   }
 
   onModuleDestroy() {
-    if (this.contractCheckTimer) clearInterval(this.contractCheckTimer)
+    if (this.statusCheckTimer) clearInterval(this.statusCheckTimer)
+  }
+
+  private async runDailyStatusChecks() {
+    try {
+      const result = await this.repository.runDailyStatusChecks()
+      const changed = Object.values(result).reduce((sum, count) => sum + count, 0)
+      if (changed) this.logger.log(`Chequeo diario RRHH: ${JSON.stringify(result)}`)
+    } catch (error) {
+      this.logger.error('Falló el chequeo diario de contratos, empleados, usuarios y vacaciones', error instanceof Error ? error.stack : String(error))
+    }
   }
 
   async getDashboard(user: AuthenticatedUser) {
@@ -72,7 +92,7 @@ export class HrService {
     const employees = baseEmployees.map((employee) => {
       const approvedAbsence = this.requests.some((request) =>
         request.employeeId === employee.id
-        && request.status === 'Aprobada'
+        && (request.status === 'Aprobada' || request.status === 'En curso')
         && request.startDate <= asDate(0)
         && request.endDate >= asDate(0),
       )
@@ -356,21 +376,11 @@ export class HrService {
   }
 
   private finalizeExpiredContracts() {
-    const now = new Date()
+    const currentDate = santiagoDate()
     for (const contract of this.contracts) {
-      if (contract.status !== 'Vigente') continue
-      const endDate = new Date(`${contract.endDate}T00:00:00`)
-      const gracePeriodEnd = new Date(endDate)
-      const originalDay = gracePeriodEnd.getDate()
-      gracePeriodEnd.setDate(1)
-      gracePeriodEnd.setMonth(gracePeriodEnd.getMonth() + 1)
-      const lastDayOfGraceMonth = new Date(
-        gracePeriodEnd.getFullYear(),
-        gracePeriodEnd.getMonth() + 1,
-        0,
-      ).getDate()
-      gracePeriodEnd.setDate(Math.min(originalDay, lastDayOfGraceMonth))
-      if (now > gracePeriodEnd) contract.status = 'Terminado'
+      if (contract.status === 'Vigente' && contract.type !== 'Indefinido' && contract.endDate && contract.endDate < currentDate) {
+        contract.status = 'Terminado'
+      }
     }
   }
 

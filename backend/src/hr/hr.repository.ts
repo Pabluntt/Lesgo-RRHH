@@ -29,6 +29,97 @@ export class HrRepository {
     return (await this.db.query<{ nombre: string }>('SELECT nombre FROM rrhh.rol ORDER BY id_rol')).map(row => row.nombre)
   }
 
+  async runDailyStatusChecks() {
+    return this.db.transaction(async client => {
+      const today = `(NOW() AT TIME ZONE 'America/Santiago')::date`
+      const expiredContracts = (await client.query<{ id_contrato: number; id_empleado: number; fecha_fin: string }>(
+        `UPDATE rrhh.contrato
+         SET estado = 'finalizado'
+         WHERE estado = 'activo' AND fecha_fin IS NOT NULL
+           AND lower(tipo_contrato) <> 'indefinido' AND fecha_fin < ${today}
+         RETURNING id_contrato, id_empleado, fecha_fin`,
+      )).rows
+      for (const contract of expiredContracts) {
+        await audit(client, null, 'UPDATE', 'contrato', contract.id_contrato, {
+          estado_anterior: 'activo', estado: 'finalizado', fecha_fin: contract.fecha_fin,
+          motivo: 'Venció la fecha del contrato definido',
+        })
+      }
+
+      const changedVacations = (await client.query<{ id_solicitud: number; id_empleado: number; estado: string }>(
+        `UPDATE rrhh.solicitud_ausencia s
+         SET estado = CASE WHEN s.fecha_fin < ${today} THEN 'finalizada' ELSE 'en_curso' END
+         FROM rrhh.tipo_ausencia t
+         WHERE t.id_tipo_ausencia = s.id_tipo_ausencia
+           AND lower(t.nombre) = 'vacaciones'
+           AND ((s.estado = 'aprobada' AND s.fecha_inicio <= ${today})
+             OR (s.estado = 'en_curso' AND s.fecha_fin < ${today}))
+         RETURNING s.id_solicitud, s.id_empleado, s.estado`,
+      )).rows
+      for (const vacation of changedVacations) {
+        await audit(client, null, 'UPDATE', 'solicitud_ausencia', vacation.id_solicitud, {
+          estado: vacation.estado, motivo: 'Actualización automática del ciclo de vacaciones',
+        })
+      }
+
+      const inactiveEmployees = (await client.query<{ id_empleado: number }>(
+        `UPDATE rrhh.empleado e
+         SET estado = 'inactivo'
+         WHERE e.estado = 'activo'
+           AND (SELECT c.estado FROM rrhh.contrato c
+                WHERE c.id_empleado = e.id_empleado
+                ORDER BY c.fecha_inicio DESC, c.id_contrato DESC LIMIT 1) = 'finalizado'
+         RETURNING e.id_empleado`,
+      )).rows
+      for (const employee of inactiveEmployees) {
+        await audit(client, null, 'UPDATE', 'empleado', employee.id_empleado, {
+          estado_anterior: 'activo', estado: 'inactivo', motivo: 'El último contrato está finalizado',
+        })
+      }
+
+      const inactiveUsers = (await client.query<{ id_empleado: number }>(
+        `UPDATE rrhh.usuario u
+         SET estado = 'inactivo'
+         FROM rrhh.empleado e
+         WHERE e.id_empleado = u.id_empleado AND u.estado = 'activo'
+           AND (e.estado = 'inactivo' OR EXISTS (
+             SELECT 1
+             FROM rrhh.solicitud_ausencia s
+             JOIN rrhh.tipo_ausencia t USING (id_tipo_ausencia)
+             WHERE s.id_empleado = e.id_empleado AND lower(t.nombre) = 'vacaciones'
+               AND s.estado = 'en_curso' AND s.fecha_inicio <= ${today} AND s.fecha_fin >= ${today}
+           ))
+         RETURNING u.id_empleado`,
+      )).rows
+      for (const user of inactiveUsers) {
+        await audit(client, null, 'UPDATE', 'usuario', user.id_empleado, {
+          estado_anterior: 'activo', estado: 'inactivo',
+          motivo: 'Empleado inactivo o con vacaciones en curso',
+        })
+      }
+
+      return {
+        contratosFinalizados: expiredContracts.length,
+        vacacionesActualizadas: changedVacations.length,
+        empleadosInactivados: inactiveEmployees.length,
+        usuariosInactivados: inactiveUsers.length,
+      }
+    })
+  }
+
+  private async assertCurrentContract(client: PoolClient, employeeId: number) {
+    const [contract] = (await client.query<{ estado: string; fecha_inicio: string; fecha_fin: string | null; today: string }>(
+      `SELECT estado, fecha_inicio, fecha_fin, (NOW() AT TIME ZONE 'America/Santiago')::date AS today
+       FROM rrhh.contrato
+       WHERE id_empleado = $1
+       ORDER BY fecha_inicio DESC, id_contrato DESC
+       LIMIT 1`, [employeeId])).rows
+    if (!contract || contract.estado !== 'activo' || contract.fecha_inicio > contract.today
+      || (contract.fecha_fin !== null && contract.fecha_fin < contract.today)) {
+      throw new BadRequestException('Este empleado no cuenta con un contrato vigente.')
+    }
+  }
+
   async moduleUsers(moduleRoles: string[], role?: string): Promise<ModuleUser[]> {
     return this.db.query<ModuleUser>(
       `SELECT e.id_empleado AS "employeeId", concat(e.nombre, ' ', e.apellido) AS name,
@@ -64,21 +155,56 @@ export class HrRepository {
   }
 
   async managedUsers(): Promise<ManagedUser[]> {
-    const rows = await this.db.query<{ id: number; name: string; email: string | null; role: string | null; roles:string[]; status: ManagedUser['status']; lastLogin: string | null }>(
-      `SELECT u.id_empleado AS id, concat(e.nombre, ' ', e.apellido) AS name, e.email,
+    const rows = await this.db.query<{ id: number; name: string; email: string | null; role: string | null; roles:string[]; status: ManagedUser['status']; employeeStatus: ManagedUser['employeeStatus']; lastLogin: string | null }>(
+      `SELECT u.id_empleado AS id, concat(e.nombre, ' ', e.apellido) AS name, e.email, e.estado AS "employeeStatus",
          ${roleSubquery} AS role, COALESCE(array_agg(DISTINCT r.nombre) FILTER(WHERE r.nombre IS NOT NULL),'{}') AS roles, u.estado AS status, u.ultimo_login AS "lastLogin"
        FROM rrhh.usuario u JOIN rrhh.empleado e USING (id_empleado)
        LEFT JOIN rrhh.empleado_rol er ON er.id_empleado=e.id_empleado LEFT JOIN rrhh.rol r USING(id_rol)
-       GROUP BY u.id_empleado,e.id_empleado,e.nombre,e.apellido,e.email,u.estado,u.ultimo_login
+       GROUP BY u.id_empleado,e.id_empleado,e.nombre,e.apellido,e.email,e.estado,u.estado,u.ultimo_login
        ORDER BY e.apellido, e.nombre`)
-    return rows.map(row => ({ id: row.id, name: row.name, email: row.email ?? '', role: row.role ?? 'Sin rol', roles:row.roles, status: row.status, lastLogin: row.lastLogin ?? undefined }))
+    return rows.map(row => ({ id: row.id, name: row.name, email: row.email ?? '', role: row.role ?? 'Sin rol', roles:row.roles, status: row.status, employeeStatus: row.employeeStatus, lastLogin: row.lastLogin ?? undefined }))
   }
 
-  async updateManagedUser(employeeId: number, data: { role?: string; roles?:string[]; status?: ManagedUser['status']; passwordHash?: string }, actorId: number | null) {
+  async updateManagedUser(employeeId: number, data: { role?: string; roles?:string[]; status?: ManagedUser['status']; employeeStatus?: ManagedUser['employeeStatus']; passwordHash?: string }, actorId: number | null) {
     return this.db.transaction(async client => {
-      const [user] = (await client.query<{ id_empleado: number }>(
-        'SELECT id_empleado FROM rrhh.usuario WHERE id_empleado = $1 FOR UPDATE', [employeeId])).rows
+      const [user] = (await client.query<{ id_empleado: number; employee_status: ManagedUser['employeeStatus']; account_status: ManagedUser['status'] }>(
+        `SELECT u.id_empleado, e.estado AS employee_status, u.estado AS account_status
+         FROM rrhh.usuario u JOIN rrhh.empleado e USING (id_empleado)
+         WHERE u.id_empleado = $1 FOR UPDATE OF u, e`, [employeeId])).rows
       if (!user) throw new NotFoundException('Usuario no encontrado')
+      const nextEmployeeStatus = data.employeeStatus ?? user.employee_status
+      const activatingEmployee = data.employeeStatus === 'activo' && user.employee_status !== 'activo'
+      const activatingAccount = data.status === 'activo' && user.account_status !== 'activo'
+      if (activatingEmployee) await this.assertCurrentContract(client, employeeId)
+      if (activatingAccount) {
+        await this.assertCurrentContract(client, employeeId)
+        if (nextEmployeeStatus !== 'activo') throw new BadRequestException('No se puede activar el usuario: el empleado está inactivo.')
+        const [{ has_active_vacation }] = (await client.query<{ has_active_vacation: boolean }>(
+          `SELECT EXISTS (
+             SELECT 1 FROM rrhh.solicitud_ausencia s
+             JOIN rrhh.tipo_ausencia t USING (id_tipo_ausencia)
+             WHERE s.id_empleado = $1 AND lower(t.nombre) = 'vacaciones'
+               AND s.estado IN ('aprobada', 'en_curso')
+               AND s.fecha_inicio <= (NOW() AT TIME ZONE 'America/Santiago')::date
+               AND s.fecha_fin >= (NOW() AT TIME ZONE 'America/Santiago')::date
+           ) AS has_active_vacation`, [employeeId])).rows
+        if (has_active_vacation) throw new BadRequestException('No se puede activar el usuario: el empleado tiene vacaciones activas.')
+      }
+      if (data.employeeStatus === 'inactivo' && data.status === 'activo' && user.account_status !== 'activo') {
+        throw new BadRequestException('No se puede activar el usuario: el empleado está inactivo.')
+      }
+      if (data.employeeStatus !== undefined) {
+        await client.query('UPDATE rrhh.empleado SET estado = $2 WHERE id_empleado = $1', [employeeId, data.employeeStatus])
+        await audit(client, actorId, 'UPDATE', 'empleado', employeeId, {
+          estado_anterior: user.employee_status, estado: data.employeeStatus,
+        })
+        if (data.employeeStatus === 'inactivo' && data.status !== 'inactivo') {
+          const account = await client.query("UPDATE rrhh.usuario SET estado = 'inactivo' WHERE id_empleado = $1 AND estado = 'activo'", [employeeId])
+          if (account.rowCount) await audit(client, actorId, 'UPDATE', 'usuario', employeeId, {
+            estado_anterior: 'activo', estado: 'inactivo', motivo: 'Empleado inactivado desde RRHH',
+          })
+        }
+      }
       if (data.role !== undefined) {
         const [role] = (await client.query<{ id_rol: number }>('SELECT id_rol FROM rrhh.rol WHERE nombre = $1', [data.role])).rows
         if (!role) throw new BadRequestException('Rol inválido')
@@ -95,9 +221,10 @@ export class HrRepository {
       }
       const assignments: string[] = []
       const values: unknown[] = []
-      if (data.status !== undefined) { values.push(data.status); assignments.push(`estado = $${values.length}`) }
+      const accountStatus = data.employeeStatus === 'inactivo' ? 'inactivo' : data.status
+      if (accountStatus !== undefined) { values.push(accountStatus); assignments.push(`estado = $${values.length}`) }
       if (data.passwordHash !== undefined) { values.push(data.passwordHash); assignments.push(`password_hash = $${values.length}`) }
-      if (data.status === 'activo') assignments.push('intentos_fallidos = 0')
+      if (accountStatus === 'activo') assignments.push('intentos_fallidos = 0')
       if (assignments.length) {
         values.push(employeeId)
         await client.query(`UPDATE rrhh.usuario SET ${assignments.join(', ')} WHERE id_empleado = $${values.length}`, values)
@@ -106,7 +233,8 @@ export class HrRepository {
         id_empleado: employeeId,
         ...(data.role !== undefined ? { rol: data.role } : {}),
         ...(data.roles !== undefined ? { roles: data.roles } : {}),
-        ...(data.status !== undefined ? { estado: data.status } : {}),
+        ...(accountStatus !== undefined ? { estado: accountStatus } : {}),
+        ...(data.employeeStatus !== undefined ? { estado_empleado: data.employeeStatus } : {}),
         ...(data.passwordHash !== undefined ? { clave_actualizada: true } : {}),
       })
     })
@@ -144,7 +272,10 @@ export class HrRepository {
           WHERE s.id_empleado = e.id_empleado AND t.nombre = $2 AND s.estado <> ALL($3)) AS usados
        FROM rrhh.empleado e WHERE e.id_empleado = $1`, [id, VACATION_TYPE, RELEASED_STATES])
     if (!row) return undefined
-    const approvedToday = (await this.requests(id)).some(item => item.status === 'Aprobada' && item.startDate <= today() && item.endDate >= today())
+    const currentDate = today()
+    const approvedToday = (await this.requests(id)).some(item =>
+      (item.status === 'Aprobada' || item.status === 'En curso') && item.startDate <= currentDate && item.endDate >= currentDate,
+    )
     return {
       id: row.id_empleado,
       rut: row.rut,
@@ -174,7 +305,10 @@ export class HrRepository {
           WHERE s.id_empleado = e.id_empleado AND t.nombre = $1 AND s.estado <> ALL($2)) AS usados
        FROM rrhh.empleado e ORDER BY e.apellido, e.nombre`, [VACATION_TYPE, RELEASED_STATES])
     return Promise.all(rows.map(async row => {
-      const approvedToday = (await this.requests(row.id_empleado)).some(item => item.status === 'Aprobada' && item.startDate <= today() && item.endDate >= today())
+      const currentDate = today()
+      const approvedToday = (await this.requests(row.id_empleado)).some(item =>
+        (item.status === 'Aprobada' || item.status === 'En curso') && item.startDate <= currentDate && item.endDate >= currentDate,
+      )
       return {
         id: row.id_empleado, rut: row.rut, name: `${row.nombre} ${row.apellido}`, surname: row.apellido,
         email: row.email ?? '', phone: row.telefono ?? undefined, address: row.direccion ?? undefined,
@@ -340,8 +474,8 @@ export class HrRepository {
         if (owner.id_empleado === blockedEmployeeId) throw new ForbiddenException('No puedes resolver tus propias solicitudes')
       }
       const [row] = (await client.query<RequestRow>(
-        `UPDATE rrhh.solicitud_ausencia SET estado = $2, decision_aplicada_por = $3,
-           fecha_decision = NOW(), motivo_rechazo = CASE WHEN $2 = 'rechazada' THEN $4 ELSE NULL END
+        `UPDATE rrhh.solicitud_ausencia SET estado = $2::varchar(20), decision_aplicada_por = $3,
+           fecha_decision = NOW(), motivo_rechazo = CASE WHEN $2::varchar(20) = 'rechazada' THEN $4 ELSE NULL END
          WHERE id_solicitud = $1 AND estado = 'pendiente'
          RETURNING id_solicitud, id_empleado, (SELECT nombre FROM rrhh.tipo_ausencia WHERE id_tipo_ausencia = solicitud_ausencia.id_tipo_ausencia) AS tipo,
            fecha_inicio, fecha_fin, dias_solicitados, motivo, estado`, [id, status, actorId, reason ?? null])).rows
@@ -581,7 +715,13 @@ export class HrRepository {
 // Rol principal del empleado (el esquema permite varios; la demo usa uno).
 const roleSubquery = `(SELECT r.nombre FROM rrhh.empleado_rol er JOIN rrhh.rol r USING (id_rol) WHERE er.id_empleado = e.id_empleado ORDER BY r.id_rol LIMIT 1)`
 
-const today = () => new Date().toISOString().slice(0, 10)
+const today = () => {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date())
+  const part = (type: 'year' | 'month' | 'day') => parts.find(item => item.type === type)?.value ?? ''
+  return `${part('year')}-${part('month')}-${part('day')}`
+}
 
 function toRequest(row: RequestRow): AbsenceRequest {
   return {

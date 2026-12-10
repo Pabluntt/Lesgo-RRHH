@@ -33,6 +33,7 @@ export default function UserManagement({ token, roles, currentEmployeeId, onSave
   const [onlyAssigned,setOnlyAssigned]=useState(false)
   const [page,setPage]=useState(1)
   const [selectedStatuses, setSelectedStatuses] = useState<Record<number, ManagedUser['status']>>({})
+  const [selectedEmployeeStatuses, setSelectedEmployeeStatuses] = useState<Record<number, ManagedUser['employeeStatus']>>({})
   const [passwords, setPasswords] = useState<Record<number, string>>({})
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState<number | null>(null)
@@ -47,6 +48,7 @@ export default function UserManagement({ token, roles, currentEmployeeId, onSave
         setUsers(rows)
         setSelectedRoles(Object.fromEntries(rows.map(user => [user.id, user.roles ?? (user.role==='Sin rol'?[]:[user.role])])))
         setSelectedStatuses(Object.fromEntries(rows.map(user => [user.id, user.status])))
+        setSelectedEmployeeStatuses(Object.fromEntries(rows.map(user => [user.id, user.employeeStatus])))
       })
       .catch(loadError => {
         if (active) setError(loadError instanceof Error ? loadError.message : 'No se pudieron cargar los usuarios')
@@ -61,15 +63,25 @@ export default function UserManagement({ token, roles, currentEmployeeId, onSave
     setSuccess('')
     try {
       const userRoles=selectedRoles[user.id] ?? user.roles ?? (user.role==='Sin rol'?[]:[user.role])
+      const employeeStatus=selectedEmployeeStatuses[user.id] ?? user.employeeStatus
+      const accountStatus=selectedStatuses[user.id] ?? user.status
       await updateManagedUser(token, user.id, {
         roles:userRoles,
-        status: selectedStatuses[user.id] ?? user.status,
+        ...(accountStatus !== user.status ? { status: accountStatus } : {}),
+        ...(employeeStatus !== user.employeeStatus ? { employeeStatus } : {}),
         ...(passwords[user.id] ? { password: passwords[user.id] } : {}),
       })
+      const savedAccountStatus = employeeStatus === 'inactivo' ? 'inactivo' : accountStatus
       setPasswords(current => ({ ...current, [user.id]: '' }))
+      setSelectedStatuses(current => ({ ...current, [user.id]: savedAccountStatus }))
       setUsers(current => current.map(item => ({
         ...item,
-        ...(item.id === user.id ? { roles:userRoles, role:userRoles[0]??'Sin rol', status: selectedStatuses[user.id] ?? item.status } : {}),
+        ...(item.id === user.id ? {
+          roles:userRoles,
+          role:userRoles[0]??'Sin rol',
+          status: savedAccountStatus,
+          employeeStatus,
+        } : {}),
       })))
       setSuccess(`Cambios guardados para ${user.name}.`)
       await onSaved()
@@ -88,7 +100,10 @@ export default function UserManagement({ token, roles, currentEmployeeId, onSave
   const isDirty=(user:ManagedUser)=>{
     const before=[...savedRoles(user)].sort().join('|')
     const after=[...(selectedRoles[user.id]??savedRoles(user))].sort().join('|')
-    return before!==after||(selectedStatuses[user.id]??user.status)!==user.status||Boolean(passwords[user.id])
+    return before!==after
+      ||(selectedStatuses[user.id]??user.status)!==user.status
+      ||(selectedEmployeeStatuses[user.id]??user.employeeStatus)!==user.employeeStatus
+      ||Boolean(passwords[user.id])
   }
   const { pageItems: pageUsers } = paginate(shownUsers, page)
   return <section className="data-card user-management">
@@ -100,11 +115,14 @@ export default function UserManagement({ token, roles, currentEmployeeId, onSave
     {error && <div className="alert alert-error user-management-alert" role="alert">{error}</div>}
     {success && <div className="alert alert-success user-management-alert" role="status">{success}</div>}
     {loading ? <p className="user-management-empty">Cargando cuentas…</p> : users.length === 0 ? <p className="user-management-empty">No hay usuarios registrados en la base de datos.</p> : shownUsers.length === 0 ? <p className="user-management-empty">Ningún usuario tiene acceso a {selectedModule?.name ?? 'este módulo'}.</p> : <><div className="table-scroll"><table className="users-table">
-      <thead><tr><th>USUARIO</th><th>{selectedModule?`ROL · ${selectedModule.name.toUpperCase()}`:'ROLES POR MÓDULO'}</th><th>ESTADO</th><th>RESTABLECER CONTRASEÑA</th><th /></tr></thead>
+      <thead><tr><th>USUARIO</th><th>{selectedModule?`ROL · ${selectedModule.name.toUpperCase()}`:'ROLES POR MÓDULO'}</th><th>ESTADO EMPLEADO</th><th>ESTADO CUENTA</th><th>RESTABLECER CONTRASEÑA</th><th /></tr></thead>
       <tbody>{pageUsers.map(user => <tr key={user.id}>
         <td><span className="table-person"><span><b>{user.name}{user.id === currentEmployeeId ? ' · Tú' : ''}</b><small>{user.email || 'Sin correo'} · Último acceso: {user.lastLogin ? new Date(user.lastLogin).toLocaleString('es-CL') : 'Nunca'}</small></span></span></td>
         <td>{selectedModule?<select aria-label={`Rol de ${user.name} en ${selectedModule.name}`} value={(selectedRoles[user.id]??user.roles??[]).find(role=>selectedModule.roles.includes(role))??''} onChange={event=>setSelectedRoles(current=>{const existing=current[user.id]??user.roles??(user.role==='Sin rol'?[]:[user.role]);return {...current,[user.id]:[...existing.filter(role=>!selectedModule.roles.includes(role)),...(event.target.value?[event.target.value]:[])]}})}><option value="">Sin acceso al módulo</option>{visibleRoles.map(role=><option key={role}>{role}</option>)}</select>:<span className="role-chip-list">{(selectedRoles[user.id]??user.roles??(user.role==='Sin rol'?[]:[user.role])).length? (selectedRoles[user.id]??user.roles??[user.role]).map(role=><small key={role}>{role}</small>):'Sin roles asignados'}</span>}</td>
-        <td><select aria-label={`Estado de ${user.name}`} value={selectedStatuses[user.id] ?? user.status} onChange={event => setSelectedStatuses(current => ({ ...current, [user.id]: event.target.value as ManagedUser['status'] }))}>
+        <td><select aria-label={`Estado empleado de ${user.name}`} value={selectedEmployeeStatuses[user.id] ?? user.employeeStatus} onChange={event => setSelectedEmployeeStatuses(current => ({ ...current, [user.id]: event.target.value as ManagedUser['employeeStatus'] }))}>
+          <option value="activo">Activo</option><option value="inactivo">Inactivo</option>
+        </select></td>
+        <td><select aria-label={`Estado de cuenta de ${user.name}`} value={selectedStatuses[user.id] ?? user.status} onChange={event => setSelectedStatuses(current => ({ ...current, [user.id]: event.target.value as ManagedUser['status'] }))}>
           {(Object.keys(statusLabels) as ManagedUser['status'][]).map(status => <option key={status} value={status}>{statusLabels[status]}</option>)}
         </select></td>
         <td><input aria-label={`Nueva contraseña para ${user.name}`} type="password" autoComplete="new-password" minLength={8} maxLength={72} placeholder="Opcional · mínimo 8" value={passwords[user.id] ?? ''} onChange={event => setPasswords(current => ({ ...current, [user.id]: event.target.value }))} /></td>

@@ -25,6 +25,8 @@ export class AuthService {
   assertModuleAccess(moduleId: string, user: AuthenticatedUser) {
     const roles = Object.prototype.hasOwnProperty.call(MODULE_ROLE_MAP, moduleId) ? MODULE_ROLE_MAP[moduleId] : undefined
     if (!roles) throw new BadRequestException('Módulo inválido')
+    // Toda cuenta de empleado activa puede entrar a RRHH para sus gestiones personales.
+    if (moduleId === 'rrhh') return { moduleId, allowed: true }
     const assignedRoles=user.roles?.length?user.roles:[user.role]
     if (!assignedRoles.includes('Administrador') && !roles.some(role=>assignedRoles.includes(role))) {
       throw new ForbiddenException('Tu rol no tiene acceso a este módulo')
@@ -54,10 +56,10 @@ export class AuthService {
     return this.repository.managedUsers()
   }
 
-  async updateManagedUser(employeeId: number, body: { role?: string; roles?:string[]; status?: string; password?: string }, actor: AuthenticatedUser) {
+  async updateManagedUser(employeeId: number, body: { role?: string; roles?:string[]; status?: string; employeeStatus?: string; password?: string }, actor: AuthenticatedUser) {
     await this.hr.requireManager(actor)
     if (!Number.isInteger(employeeId) || employeeId < 1) throw new BadRequestException('Usuario inválido')
-    const changes: { role?: string; roles?:string[]; status?: 'activo' | 'inactivo' | 'bloqueado'; passwordHash?: string } = {}
+    const changes: { role?: string; roles?:string[]; status?: 'activo' | 'inactivo' | 'bloqueado'; employeeStatus?: 'activo' | 'inactivo'; passwordHash?: string } = {}
     if (body.role !== undefined) {
       if (typeof body.role !== 'string' || !body.role.trim()) throw new BadRequestException('Selecciona un rol válido')
       changes.role = text(body.role, 'Rol')
@@ -71,6 +73,10 @@ export class AuthService {
     if (body.status !== undefined) {
       if (typeof body.status !== 'string' || !['activo', 'inactivo', 'bloqueado'].includes(body.status)) throw new BadRequestException('Estado de usuario inválido')
       changes.status = body.status as 'activo' | 'inactivo' | 'bloqueado'
+    }
+    if (body.employeeStatus !== undefined) {
+      if (body.employeeStatus !== 'activo' && body.employeeStatus !== 'inactivo') throw new BadRequestException('Estado de empleado inválido')
+      changes.employeeStatus = body.employeeStatus
     }
     if (body.password !== undefined) {
       if (typeof body.password !== 'string' || body.password.length < 8 || Buffer.byteLength(body.password) > 72) {

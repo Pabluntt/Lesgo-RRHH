@@ -56,6 +56,7 @@ const moduleRoles: Record<string, string[]> = {
 }
 
 function hasModuleAccess(moduleId: string, role: string, roles:string[] = []) {
+  if (moduleId === 'rrhh') return true
   const assigned=roles.length?roles:[role]
   return assigned.includes('Administrador') || (moduleRoles[moduleId] ?? []).some(item=>assigned.includes(item))
 }
@@ -132,6 +133,33 @@ function App() {
       .finally(() => setLoading(false))
   }, [token, selectedModule, refresh])
 
+  // Al abrir otro módulo el navegador puede conservar esta página en BFCache.
+  // Al volver con Atrás, restaura también el estado `loading`; pageshow lo limpia.
+  useEffect(() => {
+    const restoreModulePicker = () => {
+      if (selectedModule !== 'rrhh') setLoading(false)
+    }
+    window.addEventListener('pageshow', restoreModulePicker)
+    return () => window.removeEventListener('pageshow', restoreModulePicker)
+  }, [selectedModule])
+
+  useEffect(() => {
+    const restoreModuleFromHistory = (event: PopStateEvent) => {
+      const module = event.state?.selectedModule === 'rrhh' ? 'rrhh' : null
+      setSelectedModule(module)
+      setModuleAccessError('')
+      if (module === 'rrhh') {
+        setLoading(true)
+      } else {
+        setDashboard(null)
+        setSection('Plantilla')
+        setLoading(false)
+      }
+    }
+    window.addEventListener('popstate', restoreModuleFromHistory)
+    return () => window.removeEventListener('popstate', restoreModuleFromHistory)
+  }, [])
+
   const runAction = async (action: () => Promise<unknown>, success: string) => {
     if (!token) return
     setBusy(true)
@@ -165,9 +193,14 @@ function App() {
       setLoading(true)
       try {
         await authorizeModuleAccess(token, id)
-        if (id === 'rrhh') { setSelectedModule(id); return }
+        if (id === 'rrhh') {
+          window.history.pushState({ selectedModule: 'rrhh' }, '', window.location.href)
+          setSelectedModule(id)
+          return
+        }
         const destination = moduleUrls[id]
         if (!destination) throw new Error('No hay una URL configurada para este módulo')
+        setLoading(false)
         window.location.assign(`${destination}#token=${encodeURIComponent(token)}`)
       } catch (accessError) {
         setModuleAccessError(accessError instanceof Error ? accessError.message : 'No se pudo validar el acceso al módulo')
