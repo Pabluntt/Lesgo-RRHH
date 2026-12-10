@@ -80,6 +80,16 @@ Para iniciar en segundo plano, añade `-d`:
 docker compose up --build -d
 ```
 
+### ERP completo (todos los módulos)
+
+`docker-compose.erp.yml` levanta los ocho módulos. Requiere que los repos de los demás módulos estén clonados como carpetas hermanas de `Lesgo-RRHH` (`../CRM-SisT2`, `../ERP-Logistica`, `../LesGo-ECommerce`, `../Modulo-finanzas`, `../postventa`, `../Proyecto-SI-2`, `../compras_SI2`), cada uno con su `.env`:
+
+```bash
+docker compose -f docker-compose.erp.yml up -d --build
+```
+
+Portal RRHH en <http://localhost:8081>; CRM :5173, E-Commerce :8082, Finanzas :8083, Logística :8084, Inventario :8085, Compras :8086 y Postventa :5181.
+
 Para detener y eliminar los contenedores y la red:
 
 ```bash
@@ -94,6 +104,7 @@ Los formularios de alta de usuarios, perfil inicial obligatorio y solicitud de v
 están documentados en [Usuarios y vacaciones](docs/usuarios-vacaciones.md), incluyendo
 relaciones con el SQL, permisos, saldo inicial y calendario hábil de prueba.
 
+- **Indicadores:** KPIs estratégicos y tácticos (rotación, ausentismo, costo de nómina, tiempos de respuesta, etc.) calculados desde la BD; solo Administrador y Jefe RRHH. Ver [KPIs y Power BI](docs/KPIS_Y_POWERBI.md).
 - **Plantilla:** empleados de ejemplo agrupados por rol, con cargo, departamento y estado.
 - **Licencias y vacaciones:** solicitudes y decisiones persistidas; cada empleado consulta sus solicitudes y RRHH consulta la bandeja del equipo.
 - **Contratos:** alta, consulta, renovación y término anticipado persistidos. Los cargos del contrato se vinculan mediante `contrato_cargo`; el salario acordado se guarda en `contrato.sueldo_base`.
@@ -112,6 +123,7 @@ Las cuentas del modo de demostración usan datos en memoria. Las cuentas autenti
 - `POST /hr/employees`: registra a una persona sin crearle una cuenta de acceso.
 - `POST /hr/users`: asocia usuario y rol a un empleado existente (también conserva el formato de alta anterior).
 - `POST /hr/contracts`: registra un contrato para un empleado existente.
+- `GET /hr/kpis`: KPIs, serie mensual y desglose por departamento (rol Administrador o Jefe RRHH).
 - `GET /hr/applicants`: consulta postulantes y sus entrevistas. Requiere rol Administrador o Jefe RRHH.
 - `GET /hr/interviewers`: lista empleados activos que pueden entrevistar.
 - `POST /hr/applicants/:id/interviews`: agenda una entrevista para un postulante.
@@ -121,7 +133,15 @@ Las cuentas del modo de demostración usan datos en memoria. Las cuentas autenti
 - `POST /hr/contracts/:id/renew`: renueva un contrato por un año.
 - `POST /hr/contracts/:id/terminate`: termina anticipadamente un contrato.
 
-Ejecuta los scripts SQL en orden. En bases existentes, aplica las migraciones pendientes, incluyendo `sql/10_postulante_empleado.sql`, que habilita el estado `Contratado` para postulantes incorporados como empleados. El backend no ejecuta migraciones automáticamente. Para el esquema actual, cada cargo pertenece a un departamento que identifica el área/módulo, y los cargos asignados al contrato se guardan en `contrato_cargo`. El sueldo acordado se ingresa en el contrato porque el esquema no contiene una tarifa por cargo ni un catálogo de actividades remuneradas. El entrevistador se relaciona con `rrhh.empleado` mediante clave foránea.
+Ejecuta los scripts SQL en orden (sin `psql`: `node backend/scripts/run-sql.cjs sql/<archivo>.sql`). En bases existentes, aplica las migraciones pendientes, incluyendo `sql/10_postulante_empleado.sql`, que habilita el estado `Contratado` para postulantes incorporados como empleados. `sql/11_carga_masiva_empleados.sql` carga 120 empleados con historia (reversible con `sql/11b_revertir_carga_masiva.sql`) y `sql/12_kpis_vistas.sql` crea el catálogo de KPIs y las vistas `rrhh.vw_kpi_*` que usan la app y Power BI. El backend no ejecuta migraciones automáticamente. Para el esquema actual, cada cargo pertenece a un departamento que identifica el área/módulo, y los cargos asignados al contrato se guardan en `contrato_cargo`. El sueldo acordado se ingresa en el contrato porque el esquema no contiene una tarifa por cargo ni un catálogo de actividades remuneradas. El entrevistador se relaciona con `rrhh.empleado` mediante clave foránea.
+
+## Pruebas
+
+```bash
+npm run test:kpis
+```
+
+Compila el backend y prueba la carga masiva, los KPIs y `GET /hr/kpis` contra la BD de `backend/.env`; lo que escriben las pruebas se revierte con `ROLLBACK`.
 
 ## Estructura
 

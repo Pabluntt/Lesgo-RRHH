@@ -62,6 +62,11 @@ export class HrController {
     return this.hrService.getDashboard(request.user)
   }
 
+  @Get('kpis')
+  getKpis(@Request() request: AuthenticatedRequest) {
+    return this.hrService.getKpis(request.user)
+  }
+
   @Get('applicants')
   getApplicants(@Request() request: AuthenticatedRequest) {
     return this.hrService.getApplicants(request.user)

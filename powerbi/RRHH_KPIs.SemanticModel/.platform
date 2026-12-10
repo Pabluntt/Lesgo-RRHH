@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "SemanticModel",
+    "displayName": "RRHH_KPIs"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "3e76c243-56d3-4b63-a982-c828d9ab9b21"
+  }
+}

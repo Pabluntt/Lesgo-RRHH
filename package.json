@@ -10,7 +10,10 @@
     "dev": "concurrently -k -n frontend,backend -c cyan,magenta \"npm run dev --workspace frontend\" \"npm run start:dev --workspace backend\"",
     "dev:frontend": "npm run dev --workspace frontend",
     "dev:backend": "npm run start:dev --workspace backend",
-    "build": "npm run build --workspace frontend && npm run build --workspace backend"
+    "build": "npm run build --workspace frontend && npm run build --workspace backend",
+    "test:kpis": "npm run build --workspace backend && node --test backend/test/kpis.cjs",
+    "powerbi:config": "node powerbi/configurar.cjs",
+    "powerbi:limpiar": "node powerbi/configurar.cjs --limpiar"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

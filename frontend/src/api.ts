@@ -188,3 +188,24 @@ export const renewContract = (token: string, id: number) =>
 
 export const terminateContract = (token: string, id: number) =>
   request<EmploymentContract>(`/hr/contracts/${id}/terminate`, token, { method: 'POST' })
+
+// Indicadores de RRHH (GET /hr/kpis, calculados por las vistas rrhh.vw_kpi_*).
+export interface KpiValue {
+  code: string
+  name: string
+  level: 'estrategico' | 'tactico'
+  description: string
+  formula: string
+  unit: 'personas' | 'porcentaje' | 'clp' | 'dias' | 'anios' | 'cantidad' | 'horas'
+  value: number
+  target: number | null
+  direction: 'menor_mejor' | 'mayor_mejor' | 'informativo'
+  frequency: string
+  source: string
+  detail: string | null
+  meetsTarget: boolean | null
+}
+export interface KpiMonth { period: string; headcount: number; hires: number; exits: number; turnoverRate: number; absenteeismRate: number; payrollCost: number }
+export interface KpiDepartment { department: string; headcount: number; payrollCost: number; absenteeismRate: number; exits12m: number }
+export interface KpiDashboard { calculatedAt: string; kpis: KpiValue[]; monthly: KpiMonth[]; departments: KpiDepartment[] }
+export const getKpis = (token: string) => request<KpiDashboard>('/hr/kpis', token)
