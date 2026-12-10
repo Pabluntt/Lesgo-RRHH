@@ -354,12 +354,13 @@ export class HrRepository {
     })
   }
 
-  async recentAudit(employeeId: number): Promise<AuditLog[]> {
+  async recentAudit(employeeId?: number): Promise<AuditLog[]> {
     const rows = await this.db.query<AuditRow>(
       `SELECT a.id_auditoria, a.id_empleado_actor, a.accion, a.entidad, a.id_registro, a.valor_nuevo, a.fecha_hora,
          concat(e.nombre, ' ', e.apellido) AS actor
        FROM rrhh.auditoria a LEFT JOIN rrhh.empleado e ON e.id_empleado = a.id_empleado_actor
-       WHERE a.id_empleado_actor = $1 ORDER BY a.fecha_hora DESC LIMIT 20`, [employeeId])
+       WHERE ($1::integer IS NULL OR a.id_empleado_actor = $1)
+       ORDER BY a.fecha_hora DESC LIMIT 20`, [employeeId ?? null])
     return rows.map(row => ({ id: row.id_auditoria, userId: row.id_empleado_actor ?? 0, username: row.actor ?? 'Sistema', employeeId: row.id_empleado_actor ?? 0,
       action: row.accion, details: `${row.entidad} #${row.id_registro ?? ''}${row.valor_nuevo ? ` · ${JSON.stringify(row.valor_nuevo)}` : ''}`,
       occurredAt: row.fecha_hora }))

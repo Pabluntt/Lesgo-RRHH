@@ -160,9 +160,14 @@ export class HrService {
 
   // Usuarios reales ven únicamente información persistida en la base de datos.
   private async getDatabaseDashboard(user: AuthenticatedUser, roles: string[]) {
-    const [self, ownRequests, logs] = await Promise.all([this.repository.employee(user.employeeId), this.repository.requests(user.employeeId), this.repository.recentAudit(user.employeeId)])
     const staff = hasAnyRole(user, staffRoles)
     const reader = hasAnyRole(user, readerRoles)
+    const manager = hasAnyRole(user, managerRoles)
+    const [self, ownRequests, logs] = await Promise.all([
+      this.repository.employee(user.employeeId),
+      this.repository.requests(user.employeeId),
+      this.repository.recentAudit(manager ? undefined : user.employeeId),
+    ])
     let storedEmployees: Employee[] = []
     let storedContracts: EmploymentContract[] = []
     if (reader) [storedEmployees, storedContracts] = await Promise.all([this.repository.employees(), this.repository.contracts()])
@@ -380,6 +385,8 @@ export class HrService {
   }
 
   async requireProfile(user: AuthenticatedUser) {
+    // La cuenta Administrador puede gestionar RRHH aunque su propio perfil esté incompleto.
+    if (hasAnyRole(user, managerRoles)) return
     const employee = user.source === 'db' ? await this.repository.employee(user.employeeId) : this.employees.find(item => item.id === user.employeeId)
     if (!employee?.profileComplete) throw new ForbiddenException('Completa tu perfil antes de continuar')
   }
