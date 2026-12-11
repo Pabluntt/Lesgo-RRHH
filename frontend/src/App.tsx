@@ -19,7 +19,7 @@ import {
   createTermination,
   getTerminations,
   TerminationProcess,
-  getPayrolls, createPayroll, decidePayroll, PayrollRequest,
+  getPayrolls, createPayroll, calculateNextPayrolls, decidePayroll, PayrollRequest,
 } from './api'
 
 type Section = 'Indicadores' | 'Plantilla' | 'Postulantes' | 'Licencias' | 'Vacaciones' | 'Mis vacaciones' | 'Mis licencias' | 'Mi Cuenta' | 'Contratos' | 'Desvinculaciones' | 'Liquidaciones' | 'Usuarios y roles' | 'Crear empleado' | 'Crear contrato'
@@ -434,7 +434,29 @@ function PayrollView({token,employees,contracts}:{token:string;employees:Employe
  const openCreate=()=>{setCreateError('');createDialog.current?.showModal()}
  const submit=async(event:FormEvent<HTMLFormElement>)=>{event.preventDefault();const form=event.currentTarget;setBusy(true);setCreateError('');setNotice('');try{await createPayroll(token,Object.fromEntries(new FormData(form)));form.reset();resetSelection();createDialog.current?.close();setNotice('Liquidación creada.');await load()}catch(e){setCreateError(e instanceof Error?e.message:'No se pudo crear la liquidación')}finally{setBusy(false)}}
  const decide=async(id:number,decision:'Aprobada'|'Rechazada')=>{setBusy(true);setError('');try{await decidePayroll(token,id,decision);await load()}catch(e){setError(e instanceof Error?e.message:'No se pudo actualizar')}finally{setBusy(false)}}
- return <div className="data-card"><div className="data-card-heading"><div><h2>Liquidaciones</h2><p>RRHH genera solicitudes aprobables; Finanzas consume las aprobadas.</p></div><button className="primary-button" onClick={openCreate}>＋ Nueva liquidación</button></div>{error&&<div className="alert alert-error">{error}</div>}{notice&&<div role="status" className="alert alert-success">{notice}</div>}
+ const calculate = async () => {
+  setBusy(true)
+  setError('')
+  setNotice('')
+  try {
+    const generated = await calculateNextPayrolls(token)
+    setNotice(generated.length
+      ? `Liquidaciones generadas y enviadas a aprobación: ${generated.length}.`
+      : 'No hay próximas liquidaciones mensuales por generar.')
+    setPage(1)
+    await load()
+  } catch (cause) {
+    setError(cause instanceof Error ? cause.message : 'No se pudieron calcular las liquidaciones')
+  } finally {
+    setBusy(false)
+  }
+ }
+ return <div className="data-card"><div className="data-card-heading"><div><h2>Liquidaciones</h2><p>Calcula el próximo pago de los contratos mensuales con una deducción estimada del 20 %.</p></div>
+   <div className="row-actions">
+     <button className="primary-button" disabled={busy || !loaded} onClick={() => void calculate()}>Calcular liquidaciones</button>
+     <button className="text-button" disabled={busy} onClick={openCreate}>Nueva liquidación</button>
+   </div>
+ </div>{error&&<div className="alert alert-error">{error}</div>}{notice&&<div role="status" className="alert alert-success">{notice}</div>}
   <dialog ref={createDialog} className="vacation-dialog" aria-labelledby="payroll-create-title">
     <form className="people-form" onSubmit={event=>void submit(event)}>
       <h2 id="payroll-create-title">Nueva liquidación</h2>

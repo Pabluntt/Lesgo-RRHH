@@ -125,6 +125,11 @@ export class HrController {
     return this.hrService.createPayroll(body, request.user)
   }
 
+  @Post('liquidaciones/calcular')
+  calculateNextPayrolls(@Request() request: AuthenticatedRequest) {
+    return this.hrService.calculateNextPayrolls(request.user)
+  }
+
   @Post('liquidaciones/:id/decision')
   decidePayroll(
     @Param('id', ParseIntPipe) id: number,

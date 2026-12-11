@@ -180,6 +180,7 @@ export const decideRequest = (token: string, id: number, decision: 'Aprobada' | 
 export const getTerminations = (token: string) => request<TerminationProcess[]>('/hr/terminations', token)
 export const createTermination = (token: string, body: object) => request<TerminationProcess>('/hr/terminations', token, { method: 'POST', body: JSON.stringify(body) })
 export const getPayrolls = (token:string) => request<PayrollRequest[]>('/hr/liquidaciones',token)
+export const calculateNextPayrolls = (token: string) => request<PayrollRequest[]>('/hr/liquidaciones/calcular', token, { method: 'POST' })
 export const createPayroll = (token:string,body:object) => request<PayrollRequest>('/hr/liquidaciones',token,{method:'POST',body:JSON.stringify(body)})
 export const decidePayroll = (token:string,id:number,decision:'Aprobada'|'Rechazada') => request<PayrollRequest>(`/hr/liquidaciones/${id}/decision`,token,{method:'POST',body:JSON.stringify({decision})})
 

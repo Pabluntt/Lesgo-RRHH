@@ -325,6 +325,13 @@ export class HrService {
     return payroll
   }
 
+  async calculateNextPayrolls(user: AuthenticatedUser) {
+    await this.requireManager(user)
+    const payrolls = await this.repository.calculateNextPayrolls(user.source === 'db' ? user.employeeId : null)
+    this.addLog(user, 'Calculó liquidaciones', `${payrolls.length} liquidaciones generadas`)
+    return payrolls
+  }
+
   async decidePayroll(id: number, decision: 'Aprobada' | 'Rechazada', user: AuthenticatedUser) {
     await this.requireManager(user)
     if (decision !== 'Aprobada' && decision !== 'Rechazada') throw new BadRequestException('La decisión debe ser Aprobada o Rechazada')

@@ -674,6 +674,50 @@ export class HrRepository {
     })
   }
 
+  async calculateNextPayrolls(actorId: number | null) {
+    return this.db.transaction(async client => {
+      const { rows } = await client.query<PayrollRow>(`
+        WITH calendario AS (
+          SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'America/Santiago')::date AS hoy
+        ), proximas AS (
+          SELECT c.id_empleado, c.id_contrato, pago.periodo, pago.fecha_pago,
+                 round(c.sueldo_base * 0.8, 2) AS monto
+          FROM rrhh.contrato c
+          JOIN rrhh.empleado e USING (id_empleado)
+          CROSS JOIN calendario
+          CROSS JOIN LATERAL (
+            SELECT fecha::date AS periodo, cierre.fecha_pago
+            FROM generate_series(
+              date_trunc('month', GREATEST(hoy, c.fecha_inicio)::timestamp),
+              GREATEST(hoy, c.fecha_inicio, COALESCE((
+                SELECT max(l.periodo) FROM rrhh.liquidacion l WHERE l.id_contrato = c.id_contrato
+              ), hoy)) + interval '1 month',
+              interval '1 month'
+            ) AS meses(fecha)
+            CROSS JOIN LATERAL (SELECT (fecha + interval '1 month')::date - 1 AS fecha_pago) cierre
+            WHERE cierre.fecha_pago >= hoy
+              AND (c.fecha_fin IS NULL OR fecha::date <= c.fecha_fin)
+              AND NOT EXISTS (
+                SELECT 1 FROM rrhh.liquidacion l
+                WHERE l.id_contrato = c.id_contrato AND l.periodo = fecha::date
+              )
+            ORDER BY fecha_pago
+            LIMIT 1
+          ) pago
+          WHERE c.estado = 'activo' AND e.estado = 'activo' AND c.sueldo_base > 0
+            AND lower(btrim(c.periodo_pago)) = 'mensual'
+        )
+        INSERT INTO rrhh.liquidacion (id_empleado, id_contrato, periodo, monto_liquido, fecha_programada_pago)
+        SELECT id_empleado, id_contrato, periodo, monto, fecha_pago
+        FROM proximas WHERE monto > 0
+        ON CONFLICT (id_contrato, periodo) DO NOTHING
+        RETURNING ${payrollColumns}
+      `)
+      for (const row of rows) await audit(client, actorId, 'CREATE', 'liquidacion', row.id_liquidacion, row)
+      return rows.map(toPayroll)
+    })
+  }
+
   async decidePayroll(id: number, status: 'aprobada' | 'rechazada', actorId: number | null) {
     return this.db.transaction(async client => {
       const [row] = (await client.query<PayrollRow>(
