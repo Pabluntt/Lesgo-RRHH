@@ -98,7 +98,16 @@ export interface TerminationProcess {
   notes?: string
   createdAt: string
 }
-export interface PayrollRequest { id:number; employeeId:number; contractId:number; period:string; netAmount:number; scheduledPaymentDate:string; approvalStatus:'Pendiente'|'Aprobada'|'Rechazada' }
+export interface PayrollRequest {
+  id: number
+  employeeId: number
+  contractId: number
+  period: string
+  netAmount: number
+  scheduledPaymentDate: string
+  approvalStatus: 'Pendiente' | 'Aprobada' | 'Rechazada'
+  financialAuthorizationStatus?: string
+}
 
 export interface DashboardData {
   roles: string[]

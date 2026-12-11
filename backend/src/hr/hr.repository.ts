@@ -15,8 +15,8 @@ const statusLabels: Record<string, AbsenceRequest['status']> = {
 interface EmployeeRow { id_empleado: number; rut: string; nombre: string; apellido: string; email: string | null; telefono: string | null; direccion: string | null; fecha_nacimiento: string | null; rol: string | null; departamento: string | null; cargo: string | null; usados: number; has_user?: boolean; ausente_hoy?: boolean }
 interface RequestRow { id_solicitud: number; id_empleado: number; tipo: string; fecha_inicio: string; fecha_fin: string; dias_solicitados: number; motivo: string | null; estado: string }
 interface ApplicantRow { id_postulante: number; nombre: string; apellido: string; email: string; telefono: string | null; cargo_postulado: string; fecha_postulacion: string; estado: Applicant['status']; observaciones: string | null }
-interface PayrollRequestRow { id_liquidacion: number; id_empleado: number; id_contrato: number; periodo: string; monto_liquido: string; fecha_programada_pago: string; estado_aprobacion: string }
-interface PayrollRow extends PayrollRequestRow { id_operacion_financiera: string | null; estado_autorizacion_financiera: string | null; monto_pagado: string | null; fecha_ejecucion_pago: string | null; id_movimiento_financiero: string | null; motivo_rechazo: string | null }
+interface PayrollRequestRow { id_liquidacion: number; id_empleado: number; id_contrato: number; periodo: string; monto_liquido: string; fecha_programada_pago: string; estado_aprobacion: string; estado_autorizacion_financiera: string | null }
+interface PayrollRow extends PayrollRequestRow { id_operacion_financiera: string | null; monto_pagado: string | null; fecha_ejecucion_pago: string | null; id_movimiento_financiero: string | null; motivo_rechazo: string | null }
 interface InterviewRow { id_entrevista: number; id_postulante: number; id_entrevistador: number | null; fecha_hora: string; tipo: ApplicantInterview['type']; entrevistador: string; modalidad: ApplicantInterview['modality']; observaciones: string | null; estado: ApplicantInterview['status'] }
 interface AuditRow { id_auditoria: number; id_empleado_actor: number | null; accion: string; entidad: string; id_registro: string | null; valor_nuevo: unknown; fecha_hora: string; actor: string | null }
 
@@ -640,7 +640,7 @@ export class HrRepository {
     })
   }
 
-  // Solo los campos del Input acordado con Finanzas.
+  // Campos de la solicitud y estado informado por Finanzas.
   async payrollRequests(status?: string): Promise<PayrollRequest[]> {
     const rows = await this.db.query<PayrollRequestRow>(
       `SELECT ${payrollRequestColumns} FROM rrhh.liquidacion
@@ -897,9 +897,10 @@ function toContract(row: { id_contrato: number; id_empleado: number; fecha_inici
   return { id: row.id_contrato, employeeId: row.id_empleado, startDate: row.fecha_inicio, endDate: row.fecha_fin ?? undefined, type: row.tipo_contrato, salary: Number(row.sueldo_base), status: row.estado === 'activo' ? 'Vigente' : 'Terminado' }
 }
 
-const payrollRequestColumns = `id_liquidacion, id_empleado, id_contrato, to_char(periodo, 'YYYY-MM') AS periodo, monto_liquido, fecha_programada_pago, estado_aprobacion`
+const payrollRequestColumns = `id_liquidacion, id_empleado, id_contrato, to_char(periodo, 'YYYY-MM') AS periodo,
+  monto_liquido, fecha_programada_pago, estado_aprobacion, estado_autorizacion_financiera`
 const payrollColumns = `${payrollRequestColumns},
-  id_operacion_financiera, estado_autorizacion_financiera, monto_pagado, fecha_ejecucion_pago, id_movimiento_financiero, motivo_rechazo`
+  id_operacion_financiera, monto_pagado, fecha_ejecucion_pago, id_movimiento_financiero, motivo_rechazo`
 
 const payrollStatusLabels: Record<string, PayrollRequest['approvalStatus']> = { pendiente: 'Pendiente', aprobada: 'Aprobada', rechazada: 'Rechazada' }
 
@@ -912,6 +913,7 @@ function toPayrollRequest(row: PayrollRequestRow): PayrollRequest {
     netAmount: Number(row.monto_liquido),
     scheduledPaymentDate: row.fecha_programada_pago,
     approvalStatus: payrollStatusLabels[row.estado_aprobacion] ?? 'Pendiente',
+    financialAuthorizationStatus: row.estado_autorizacion_financiera ?? undefined,
   }
 }
 
@@ -919,7 +921,6 @@ function toPayroll(row: PayrollRow): Payroll {
   return {
     ...toPayrollRequest(row),
     financialOperationId: row.id_operacion_financiera ?? undefined,
-    financialAuthorizationStatus: row.estado_autorizacion_financiera ?? undefined,
     paidAmount: row.monto_pagado === null ? undefined : Number(row.monto_pagado),
     paymentExecutionDate: row.fecha_ejecucion_pago ?? undefined,
     financialMovementId: row.id_movimiento_financiero ?? undefined,

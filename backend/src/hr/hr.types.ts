@@ -83,12 +83,12 @@ export interface PayrollRequest {
   netAmount: number
   scheduledPaymentDate: string
   approvalStatus: 'Pendiente' | 'Aprobada' | 'Rechazada'
+  financialAuthorizationStatus?: string
 }
 
 // Liquidación completa (rrhh.liquidacion): la solicitud más la respuesta que completa Finanzas.
 export interface Payroll extends PayrollRequest {
   financialOperationId?: string
-  financialAuthorizationStatus?: string
   paidAmount?: number
   paymentExecutionDate?: string
   financialMovementId?: string

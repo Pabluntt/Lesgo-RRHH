@@ -114,6 +114,8 @@ function App() {
   const [token, setToken] = useState(() => localStorage.getItem('lesgo-token'))
   const [selectedModule, setSelectedModule] = useState<string | null>(null)
   const [section, setSection] = useState<Section>('Plantilla')
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuButton = useRef<HTMLButtonElement>(null)
   const [dashboard, setDashboard] = useState<DashboardData | null>(null)
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -237,23 +239,46 @@ function App() {
     : navItems.filter(item => (manager || !managerSections.includes(item.name)) && (staff || !staffSections.includes(item.name)))
   const self = dashboard.employees.find((item) => item.id === dashboard.account.employeeId)
 
+  const selectSection = (nextSection: Section) => {
+    setSection(nextSection)
+    setNotice('')
+    setError('')
+    if (menuOpen) {
+      setMenuOpen(false)
+      menuButton.current?.focus()
+    }
+    window.scrollTo({ top: 0 })
+  }
+
   return (
     <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand" title="LesGo ERP"><span className="lesgo-logo-text">LesGo</span><span className="lesgo-logo-badge">ERP</span></div>
+      <aside className={`sidebar${menuOpen ? ' sidebar-open' : ''}`} onKeyDown={event => {
+        if (event.key === 'Escape' && menuOpen) {
+          setMenuOpen(false)
+          menuButton.current?.focus()
+        }
+      }}>
+        <div className="sidebar-header">
+          <div className="brand" title="LesGo ERP"><span className="lesgo-logo-text">LesGo</span><span className="lesgo-logo-badge">ERP</span></div>
+          <button ref={menuButton} className="sidebar-toggle" type="button" aria-expanded={menuOpen} aria-controls="rrhh-sidebar-menu" onClick={() => setMenuOpen(open => !open)}>
+            {menuOpen ? 'Cerrar menú' : 'Menú de RRHH'}
+          </button>
+        </div>
         <div className="workspace-switch"><span className="workspace-avatar">L</span><span><b>Lesgo Company</b><small>Workspace de empresa</small></span><span className="chevron">⌄</span></div>
-        <div className="nav-list">
+        <div className="sidebar-menu" id="rrhh-sidebar-menu">
+        <nav className="nav-list" aria-label="Secciones de RRHH">
           {visibleNav.map((item, index) => (
             <div key={item.name}>
               {(index === 0 || visibleNav[index - 1].group !== item.group) && <p className="nav-label">{item.group}</p>}
-              <button className={`nav-item ${currentSection === item.name ? 'active' : ''}`} onClick={() => { setSection(item.name); setNotice(''); setError('') }}>
+              <button className={`nav-item ${currentSection === item.name ? 'active' : ''}`} aria-current={currentSection === item.name ? 'page' : undefined} onClick={() => selectSection(item.name)}>
                 <span className="nav-icon">{item.icon}</span>{item.name}
                 {staff && (pendingCounts[item.name] ?? 0) > 0 && <span className="nav-count">{pendingCounts[item.name]}</span>}
               </button>
             </div>
           ))}
-        </div>
+        </nav>
         <div className="sidebar-bottom"><div className="help-card"><span className="help-icon">?</span><div><b>¿Necesitas ayuda?</b><small>Contacta con soporte</small></div><span>↗</span></div><div className="profile-mini"><div className="avatar avatar-indigo">{initials(employee?.name ?? 'AR')}</div><div className="profile-copy"><b>{employee?.name ?? 'Admin'}</b><small>{dashboard.account.role}</small></div><button className="logout-icon" title="Cerrar sesión" onClick={handleLogout}>↪</button></div></div>
+        </div>
       </aside>
 
       <main className="main-area">
@@ -412,12 +437,31 @@ function RequestsView({ kind, requests, employees, busy, ownEmployeeId, onDecisi
   </div>
 }
 
+const emptyPayrollFilters = { minAmount: '', maxAmount: '', fromDate: '', toDate: '' }
+const financialStatusLabels: Record<string, string> = { pendiente: 'Pendiente', autorizada: 'Autorizada', rechazada: 'Rechazada' }
+
 function PayrollView({token,employees,contracts}:{token:string;employees:Employee[];contracts:EmploymentContract[]}) {
  const [rows,setRows]=useState<PayrollRequest[]>([]);const [error,setError]=useState('');const [busy,setBusy]=useState(false)
  const [notice,setNotice]=useState('');const [createError,setCreateError]=useState('');const createDialog=useRef<HTMLDialogElement>(null)
  const [page,setPage]=useState(1)
  const [loaded,setLoaded]=useState(false)
  const load=useCallback(()=>getPayrolls(token).then(setRows).catch(e=>setError(e instanceof Error?e.message:'No se pudieron cargar las liquidaciones')).finally(()=>setLoaded(true)),[token]);useEffect(()=>{void load()},[load])
+ const [filters, setFilters] = useState(emptyPayrollFilters)
+ const changeFilter = (field: keyof typeof emptyPayrollFilters, value: string) => {
+  setFilters(current => ({ ...current, [field]: value }))
+  setPage(1)
+ }
+ const filteredRows = rows.filter(row =>
+  (!filters.minAmount || row.netAmount >= Number(filters.minAmount)) &&
+  (!filters.maxAmount || row.netAmount <= Number(filters.maxAmount)) &&
+  (!filters.fromDate || row.scheduledPaymentDate >= filters.fromDate) &&
+  (!filters.toDate || row.scheduledPaymentDate <= filters.toDate)
+ )
+ const refresh = async () => {
+  setBusy(true)
+  setError('')
+  try { await load() } finally { setBusy(false) }
+ }
  const [employeeId,setEmployeeId]=useState('');const [contractId,setContractId]=useState('')
  const employeeContracts=contracts.filter(c=>String(c.employeeId)===employeeId)
  // Monto en CLP: solo dígitos (sin decimales), máx. 8 dígitos por el límite del backend (< 100.000.000).
@@ -457,6 +501,16 @@ function PayrollView({token,employees,contracts}:{token:string;employees:Employe
      <button className="text-button" disabled={busy} onClick={openCreate}>Nueva liquidación</button>
    </div>
  </div>{error&&<div className="alert alert-error">{error}</div>}{notice&&<div role="status" className="alert alert-success">{notice}</div>}
+  <div className="payroll-filters" role="group" aria-label="Filtrar liquidaciones">
+    <label>Monto desde ($)<input type="number" min="0" step="0.01" value={filters.minAmount} onChange={event => changeFilter('minAmount', event.target.value)} /></label>
+    <label>Monto hasta ($)<input type="number" min="0" step="0.01" value={filters.maxAmount} onChange={event => changeFilter('maxAmount', event.target.value)} /></label>
+    <label>Pago desde<input type="date" value={filters.fromDate} onChange={event => changeFilter('fromDate', event.target.value)} /></label>
+    <label>Pago hasta<input type="date" value={filters.toDate} onChange={event => changeFilter('toDate', event.target.value)} /></label>
+    <div className="row-actions">
+      <button className="text-button" onClick={() => { setFilters(emptyPayrollFilters); setPage(1) }}>Limpiar filtros</button>
+      <button className="text-button" disabled={busy || !loaded} onClick={() => void refresh()}>Actualizar</button>
+    </div>
+  </div>
   <dialog ref={createDialog} className="vacation-dialog" aria-labelledby="payroll-create-title">
     <form className="people-form" onSubmit={event=>void submit(event)}>
       <h2 id="payroll-create-title">Nueva liquidación</h2>
@@ -472,7 +526,30 @@ function PayrollView({token,employees,contracts}:{token:string;employees:Employe
       <button className="primary-button" disabled={busy}>{busy?'Guardando…':'Crear liquidación'}</button>
       <button className="reject-button" type="button" disabled={busy} onClick={()=>{createDialog.current?.close();resetSelection()}}>Cancelar</button>
     </form>
-  </dialog>{!loaded?<div className="table-loading"><span className="spinner"/> Cargando liquidaciones…</div>:rows.length?<><div className="table-scroll"><table><thead><tr><th>EMPLEADO</th><th>PERÍODO</th><th>MONTO</th><th>FECHA PAGO</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead><tbody>{paginate(rows,page).pageItems.map(row=><tr key={row.id}><td>{employees.find(e=>e.id===row.employeeId)?.name??`Empleado #${row.employeeId}`}</td><td>{row.period}</td><td>${row.netAmount.toLocaleString('es-CL')}</td><td>{formatDate(row.scheduledPaymentDate)}</td><td><StatusBadge status={row.approvalStatus}/></td><td>{row.approvalStatus==='Pendiente'?<div className="row-actions"><button className="approve-button" disabled={busy} onClick={()=>void decide(row.id,'Aprobada')}>Aprobar</button><button className="reject-button" disabled={busy} onClick={()=>void decide(row.id,'Rechazada')}>Rechazar</button></div>:'—'}</td></tr>)}</tbody></table></div><Pagination total={rows.length} page={page} onChange={setPage}/></>:<EmptyState title="Sin liquidaciones" text="Las solicitudes creadas aparecerán aquí."/>}</div>
+  </dialog>
+  {!loaded ? <div className="table-loading"><span className="spinner"/> Cargando liquidaciones…</div> : filteredRows.length ? <>
+    <div className="table-scroll">
+      <table>
+        <thead><tr><th>EMPLEADO</th><th>PERÍODO</th><th>MONTO</th><th>FECHA PAGO</th><th>ESTADO RRHH</th><th>ESTADO FINANZAS</th><th>ACCIÓN</th></tr></thead>
+        <tbody>{paginate(filteredRows, page).pageItems.map(row => <tr key={row.id}>
+          <td>{employees.find(e => e.id === row.employeeId)?.name ?? `Empleado #${row.employeeId}`}</td>
+          <td>{row.period}</td>
+          <td>${row.netAmount.toLocaleString('es-CL')}</td>
+          <td>{formatDate(row.scheduledPaymentDate)}</td>
+          <td><StatusBadge status={row.approvalStatus} /></td>
+          <td><StatusBadge status={financialStatusLabels[row.financialAuthorizationStatus ?? ''] ?? 'Sin informar'} /></td>
+          <td>{row.approvalStatus === 'Pendiente' ? <div className="row-actions">
+            <button className="approve-button" disabled={busy} onClick={() => void decide(row.id, 'Aprobada')}>Aprobar</button>
+            <button className="reject-button" disabled={busy} onClick={() => void decide(row.id, 'Rechazada')}>Rechazar</button>
+          </div> : '—'}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+    <Pagination total={filteredRows.length} page={page} onChange={setPage} />
+  </> : rows.length
+    ? <EmptyState title="Sin coincidencias" text="Ajusta los filtros de monto o fecha de pago." />
+    : <EmptyState title="Sin liquidaciones" text="Las solicitudes creadas aparecerán aquí." />}
+ </div>
 }
 
 function MyVacationsView({ token, employee, requests, onSaved }: { token: string; employee?: Employee; requests: AbsenceRequest[]; onSaved: () => Promise<void> }) {
@@ -600,7 +677,7 @@ function EmptyState({ title, text }: { title: string; text: string }) {
 }
 
 function StatusBadge({ status }: { status: string }) {
-  const className = status === 'Presente' || status === 'Aprobada' || status === 'Vigente' ? 'status-good' : status === 'Ausente' || status === 'Pendiente' ? 'status-warning' : status === 'Remoto' ? 'status-info' : 'status-muted'
+  const className = status === 'Presente' || status === 'Aprobada' || status === 'Autorizada' || status === 'Vigente' ? 'status-good' : status === 'Ausente' || status === 'Pendiente' ? 'status-warning' : status === 'Remoto' ? 'status-info' : 'status-muted'
   return <span className={`status-badge ${className}`}><i />{status}</span>
 }
 
