@@ -120,6 +120,11 @@ export class HrController {
     return this.hrService.getPayrolls(status, request.user)
   }
 
+  @Get('liquidaciones/mias')
+  getMyPayrolls(@Request() request: AuthenticatedRequest) {
+    return this.hrService.getMyPayrolls(request.user)
+  }
+
   @Post('liquidaciones')
   createPayroll(@Body() body: Parameters<HrService['createPayroll']>[0], @Request() request: AuthenticatedRequest) {
     return this.hrService.createPayroll(body, request.user)

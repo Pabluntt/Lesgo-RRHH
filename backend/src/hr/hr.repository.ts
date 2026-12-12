@@ -641,11 +641,12 @@ export class HrRepository {
   }
 
   // Campos de la solicitud y estado informado por Finanzas.
-  async payrollRequests(status?: string): Promise<PayrollRequest[]> {
+  async payrollRequests(status?: string, employeeId?: number): Promise<PayrollRequest[]> {
     const rows = await this.db.query<PayrollRequestRow>(
       `SELECT ${payrollRequestColumns} FROM rrhh.liquidacion
-       WHERE $1::text IS NULL OR estado_aprobacion = $1
-       ORDER BY periodo DESC, id_liquidacion DESC`, [status ?? null])
+       WHERE ($1::text IS NULL OR estado_aprobacion = $1)
+         AND ($2::int IS NULL OR id_empleado = $2)
+       ORDER BY periodo DESC, id_liquidacion DESC`, [status ?? null, employeeId ?? null])
     return rows.map(toPayrollRequest)
   }
 

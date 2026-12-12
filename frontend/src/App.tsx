@@ -19,10 +19,10 @@ import {
   createTermination,
   getTerminations,
   TerminationProcess,
-  getPayrolls, createPayroll, calculateNextPayrolls, decidePayroll, PayrollRequest,
+  getPayrolls, getMyPayrolls, createPayroll, calculateNextPayrolls, decidePayroll, PayrollRequest,
 } from './api'
 
-type Section = 'Indicadores' | 'Plantilla' | 'Postulantes' | 'Licencias' | 'Vacaciones' | 'Mis vacaciones' | 'Mis licencias' | 'Mi Cuenta' | 'Contratos' | 'Desvinculaciones' | 'Liquidaciones' | 'Usuarios y roles' | 'Crear empleado' | 'Crear contrato'
+type Section = 'Indicadores' | 'Plantilla' | 'Postulantes' | 'Licencias' | 'Vacaciones' | 'Mis vacaciones' | 'Mis licencias' | 'Mis liquidaciones' | 'Mi Cuenta' | 'Contratos' | 'Desvinculaciones' | 'Liquidaciones' | 'Usuarios y roles' | 'Crear empleado' | 'Crear contrato'
 
 const modules = [
   { id: 'compras', name: 'Compras', description: 'Gestiona órdenes y proveedores.', icon: '▤', color: 'coral' },
@@ -98,6 +98,7 @@ const navItems: { name: Section; icon: string; group: string }[] = [
   { name: 'Liquidaciones', icon: '$', group: 'GESTIÓN' },
   { name: 'Mis vacaciones', icon: '☼', group: 'MI ESPACIO' },
   { name: 'Mis licencias', icon: '✚', group: 'MI ESPACIO' },
+  { name: 'Mis liquidaciones', icon: '$', group: 'MI ESPACIO' },
   { name: 'Mi Cuenta', icon: '○', group: 'CUENTA' },
   { name: 'Usuarios y roles', icon: '♙', group: 'CUENTA' },
 ]
@@ -225,7 +226,7 @@ function App() {
   // Debe coincidir con managerRoles / staffRoles del backend (backend/src/hr/validation.ts).
   const manager = !inactiveLimited && accountRoles.some(role => managerRoles.includes(role))
   const staff = !inactiveLimited && accountRoles.some(role => staffRoles.includes(role))
-  const personalSections: Section[] = ['Mis vacaciones', 'Mis licencias', 'Mi Cuenta']
+  const personalSections: Section[] = ['Mis vacaciones', 'Mis licencias', 'Mis liquidaciones', 'Mi Cuenta']
   const currentSection: Section = inactiveLimited && !personalSections.includes(section) ? 'Mis vacaciones' : section
   if (employee && !employee.profileComplete) return <ProfileForm token={token} employee={employee} onSaved={() => refresh(token)} onLogout={handleLogout} />
   // Mismo criterio que RequestsView: "Licencias" = todo tipo salvo Vacaciones.
@@ -298,10 +299,11 @@ function App() {
           {currentSection === 'Vacaciones' && staff && <RequestsView kind="Vacaciones" requests={dashboard.requests} employees={dashboard.employees} busy={busy} ownEmployeeId={manager ? undefined : dashboard.account.employeeId} onDecision={(id, decision) => runAction(() => decideRequest(token, id, decision), `Solicitud ${decision.toLowerCase()}.`)} />}
           {currentSection === 'Mis vacaciones' && <MyVacationsView token={token} employee={self} requests={dashboard.requests} onSaved={() => refresh(token)} />}
           {currentSection === 'Mis licencias' && <MyLeavesView token={token} employee={self} requests={dashboard.requests} onSaved={() => refresh(token)} />}
+          {currentSection === 'Mis liquidaciones' && <PayrollView token={token} />}
           {currentSection === 'Contratos' && <ContractsView contracts={dashboard.contracts} employees={dashboard.employees} busy={busy} canManage={manager} onRenew={(id) => runAction(() => renewContract(token, id), 'Contrato renovado por un año.')} onTerminate={(id) => runAction(() => terminateContract(token, id), 'Contrato terminado anticipadamente.')} />}
           {currentSection === 'Mi Cuenta' && <AccountView account={dashboard.account} logs={dashboard.logs} />}
           {currentSection === 'Desvinculaciones' && manager && <TerminationView token={token} employees={dashboard.employees} contracts={dashboard.contracts} />}
-          {currentSection === 'Liquidaciones' && manager && <PayrollView token={token} employees={dashboard.employees} contracts={dashboard.contracts} />}
+          {currentSection === 'Liquidaciones' && manager && <PayrollView token={token} management={dashboard} />}
           <footer className="page-footer"><span>Lesgo People <span className="footer-dot">·</span> Gestión de talento</span><span>Panel de Recursos Humanos</span></footer>
         </div>
       </main>
@@ -344,6 +346,7 @@ function sectionDescription(section: Section) {
     Vacaciones: 'Revisa y administra las solicitudes de vacaciones.',
     'Mis vacaciones': 'Consulta tu saldo y solicita tus días de vacaciones.',
     'Mis licencias': 'Solicita licencias médicas y permisos, y revisa su estado.',
+    'Mis liquidaciones': 'Consulta tus liquidaciones y revisa su estado de pago.',
     'Mi Cuenta': 'Consulta la información de tu cuenta y perfil.',
     Contratos: 'Administra vigencias, renovaciones y alertas contractuales.',
     Desvinculaciones: 'Registro de procesos de salida y finiquitos.',
@@ -440,12 +443,14 @@ function RequestsView({ kind, requests, employees, busy, ownEmployeeId, onDecisi
 const emptyPayrollFilters = { minAmount: '', maxAmount: '', fromDate: '', toDate: '' }
 const financialStatusLabels: Record<string, string> = { pendiente: 'Pendiente', autorizada: 'Autorizada', rechazada: 'Rechazada' }
 
-function PayrollView({token,employees,contracts}:{token:string;employees:Employee[];contracts:EmploymentContract[]}) {
+function PayrollView({ token, management }: { token: string; management?: Pick<DashboardData, 'employees' | 'contracts'> }) {
+ const { employees = [], contracts = [] } = management ?? {}
+ const fetchPayrolls = management ? getPayrolls : getMyPayrolls
  const [rows,setRows]=useState<PayrollRequest[]>([]);const [error,setError]=useState('');const [busy,setBusy]=useState(false)
  const [notice,setNotice]=useState('');const [createError,setCreateError]=useState('');const createDialog=useRef<HTMLDialogElement>(null)
  const [page,setPage]=useState(1)
  const [loaded,setLoaded]=useState(false)
- const load=useCallback(()=>getPayrolls(token).then(setRows).catch(e=>setError(e instanceof Error?e.message:'No se pudieron cargar las liquidaciones')).finally(()=>setLoaded(true)),[token]);useEffect(()=>{void load()},[load])
+ const load=useCallback(()=>fetchPayrolls(token).then(setRows).catch(e=>setError(e instanceof Error?e.message:'No se pudieron cargar las liquidaciones')).finally(()=>setLoaded(true)),[fetchPayrolls,token]);useEffect(()=>{void load()},[load])
  const [filters, setFilters] = useState(emptyPayrollFilters)
  const changeFilter = (field: keyof typeof emptyPayrollFilters, value: string) => {
   setFilters(current => ({ ...current, [field]: value }))
@@ -495,12 +500,12 @@ function PayrollView({token,employees,contracts}:{token:string;employees:Employe
     setBusy(false)
   }
  }
- return <div className="data-card"><div className="data-card-heading"><div><h2>Liquidaciones</h2><p>Calcula el próximo pago de los contratos mensuales con una deducción estimada del 20 %.</p></div>
+ return <div className="data-card">{management && <div className="data-card-heading"><div><h2>Liquidaciones</h2><p>Calcula el próximo pago de los contratos mensuales con una deducción estimada del 20 %.</p></div>
    <div className="row-actions">
      <button className="primary-button" disabled={busy || !loaded} onClick={() => void calculate()}>Calcular liquidaciones</button>
      <button className="text-button" disabled={busy} onClick={openCreate}>Nueva liquidación</button>
    </div>
- </div>{error&&<div className="alert alert-error">{error}</div>}{notice&&<div role="status" className="alert alert-success">{notice}</div>}
+ </div>}{error&&<div className="alert alert-error">{error}</div>}{notice&&<div role="status" className="alert alert-success">{notice}</div>}
   <div className="payroll-filters" role="group" aria-label="Filtrar liquidaciones">
     <label>Monto desde ($)<input type="number" min="0" step="0.01" value={filters.minAmount} onChange={event => changeFilter('minAmount', event.target.value)} /></label>
     <label>Monto hasta ($)<input type="number" min="0" step="0.01" value={filters.maxAmount} onChange={event => changeFilter('maxAmount', event.target.value)} /></label>
@@ -511,7 +516,7 @@ function PayrollView({token,employees,contracts}:{token:string;employees:Employe
       <button className="text-button" disabled={busy || !loaded} onClick={() => void refresh()}>Actualizar</button>
     </div>
   </div>
-  <dialog ref={createDialog} className="vacation-dialog" aria-labelledby="payroll-create-title">
+  {management && <dialog ref={createDialog} className="vacation-dialog" aria-labelledby="payroll-create-title">
     <form className="people-form" onSubmit={event=>void submit(event)}>
       <h2 id="payroll-create-title">Nueva liquidación</h2>
       <label>Empleado<select name="employeeId" required value={employeeId} onChange={e=>selectEmployee(e.target.value)}><option value="" disabled>Selecciona una persona</option>{employees.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label>
@@ -526,22 +531,22 @@ function PayrollView({token,employees,contracts}:{token:string;employees:Employe
       <button className="primary-button" disabled={busy}>{busy?'Guardando…':'Crear liquidación'}</button>
       <button className="reject-button" type="button" disabled={busy} onClick={()=>{createDialog.current?.close();resetSelection()}}>Cancelar</button>
     </form>
-  </dialog>
+  </dialog>}
   {!loaded ? <div className="table-loading"><span className="spinner"/> Cargando liquidaciones…</div> : filteredRows.length ? <>
     <div className="table-scroll">
       <table>
-        <thead><tr><th>EMPLEADO</th><th>PERÍODO</th><th>MONTO</th><th>FECHA PAGO</th><th>ESTADO RRHH</th><th>ESTADO FINANZAS</th><th>ACCIÓN</th></tr></thead>
+        <thead><tr>{management && <th>EMPLEADO</th>}<th>PERÍODO</th><th>MONTO</th><th>FECHA PAGO</th><th>ESTADO RRHH</th><th>ESTADO FINANZAS</th>{management && <th>ACCIÓN</th>}</tr></thead>
         <tbody>{paginate(filteredRows, page).pageItems.map(row => <tr key={row.id}>
-          <td>{employees.find(e => e.id === row.employeeId)?.name ?? `Empleado #${row.employeeId}`}</td>
+          {management && <td>{employees.find(e => e.id === row.employeeId)?.name ?? `Empleado #${row.employeeId}`}</td>}
           <td>{row.period}</td>
           <td>${row.netAmount.toLocaleString('es-CL')}</td>
           <td>{formatDate(row.scheduledPaymentDate)}</td>
           <td><StatusBadge status={row.approvalStatus} /></td>
           <td><StatusBadge status={financialStatusLabels[row.financialAuthorizationStatus ?? ''] ?? 'Sin informar'} /></td>
-          <td>{row.approvalStatus === 'Pendiente' ? <div className="row-actions">
+          {management && <td>{row.approvalStatus === 'Pendiente' ? <div className="row-actions">
             <button className="approve-button" disabled={busy} onClick={() => void decide(row.id, 'Aprobada')}>Aprobar</button>
             <button className="reject-button" disabled={busy} onClick={() => void decide(row.id, 'Rechazada')}>Rechazar</button>
-          </div> : '—'}</td>
+          </div> : '—'}</td>}
         </tr>)}</tbody>
       </table>
     </div>

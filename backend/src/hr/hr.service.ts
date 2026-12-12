@@ -298,15 +298,22 @@ export class HrService {
     return contract ?? { id, employeeId, startDate:data.startDate, endDate:data.endDate, type:data.type, salary:data.salary, status:'Vigente' as const }
   }
 
-  // Sin restricción de rol (solo JWT): Finanzas consulta aquí las liquidaciones aprobadas.
+  // La integración de Finanzas solo consulta liquidaciones aprobadas.
   async getPayrolls(status: string | undefined, user: AuthenticatedUser): Promise<PayrollRequest[]> {
     if (user.inactive && !hasAnyRole(user, ['Administrador'])) {
       throw new ForbiddenException('Tu usuario está inactivo y solo puede consultar sus gestiones personales')
     }
-    if (status === undefined) return this.repository.payrollRequests()
-    const normalized = status.toLowerCase()
-    if (!['pendiente', 'aprobada', 'rechazada'].includes(normalized)) throw new BadRequestException('Estado inválido: usa pendiente, aprobada o rechazada')
+    const normalized = status?.toLowerCase()
+    if (normalized !== undefined && !['pendiente', 'aprobada', 'rechazada'].includes(normalized)) throw new BadRequestException('Estado inválido: usa pendiente, aprobada o rechazada')
+    if (!hasAnyRole(user, managerRoles) && !(normalized === 'aprobada' && hasAnyRole(user, financeRoles))) {
+      throw new ForbiddenException('No tienes permiso para consultar liquidaciones de otros empleados')
+    }
     return this.repository.payrollRequests(normalized)
+  }
+
+  async getMyPayrolls(user: AuthenticatedUser): Promise<PayrollRequest[]> {
+    if (user.source !== 'db' || !Number.isInteger(user.employeeId) || user.employeeId < 1) return []
+    return this.repository.payrollRequests(undefined, user.employeeId)
   }
 
   async createPayroll(body: { employeeId: number; contractId: number; period: string; netAmount: number; scheduledPaymentDate: string }, user: AuthenticatedUser) {
